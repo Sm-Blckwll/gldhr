@@ -19,8 +19,8 @@ const isMobileLayout = () => window.matchMedia('(max-width: 899px) and (min-heig
     const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const CARDINALS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
-    const today = new Date();
-    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12);
+    const today = () => new Date();
+    const date = new Date(today().getFullYear(), today().getMonth(), today().getDate(), 12);
 
     const params = new URLSearchParams(window.location.search);
     const lat = parseFloat(params.get('lat'));
@@ -48,6 +48,8 @@ const isMobileLayout = () => window.matchMedia('(max-width: 899px) and (min-heig
     if (startOnGlobe) {
         mapOptions.zoom = 5;
         if (!hasPos) mapOptions.center = [51.5074, -0.1278];
+    } else if (!isNaN(zParam)) {
+        mapOptions.zoom = Math.max(mapOptions.minZoom, Math.min(mapOptions.maxZoom, zParam));
     }
 
     const map = L.map('map', mapOptions);
@@ -74,8 +76,8 @@ const isMobileLayout = () => window.matchMedia('(max-width: 899px) and (min-heig
 
     const NIGHT = {
         W: 720, H: 360,
-        SHADE_FROM: 1,
-        SHADE_FULL: -4,
+        SHADE_FROM: -0.5,
+        SHADE_FULL: -6,
         GOLD_LOW: -4,
         GOLD_PEAK: 2,
         GOLD_TOP: 12,
@@ -101,6 +103,11 @@ const isMobileLayout = () => window.matchMedia('(max-width: 899px) and (min-heig
     const nightCopies = new Map();
     let nightUrl = '', nightOn = false, nightTimer = null;
     const smoothStep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    function apparentAltitude(altRad) {
+        let h = altRad;
+        if (h < 0) h = 0;
+        return altRad + 0.0002967 / Math.tan(h + 0.00312536 / (h + 0.08901179));
+    }
 
     function subsolarPoint(ms) {
         const rad = Math.PI / 180, d = ms / 86400000 - 10957.5;
@@ -127,7 +134,7 @@ const isMobileLayout = () => window.matchMedia('(max-width: 899px) and (min-heig
         for (const row of nightRows) {
             const a = row.s * sd, b = row.c * cd;
             for (let i = 0; i < W; i++, k += 4) {
-                const h = Math.asin(Math.max(-1, Math.min(1, a + b * cosH[i]))) * deg;
+                const h = apparentAltitude(Math.asin(Math.max(-1, Math.min(1, a + b * cosH[i])))) * deg;
                 const tS = Math.max(0, Math.min(1, (NIGHT.SHADE_FROM - h) / (NIGHT.SHADE_FROM - NIGHT.SHADE_FULL)));
                 const sA = shade * (1 - (1 - tS) * (1 - tS));
                 const gA = gold * smoothStep(NIGHT.GOLD_LOW, NIGHT.GOLD_PEAK, h) * (1 - smoothStep(NIGHT.GOLD_PEAK, NIGHT.GOLD_TOP, h));
@@ -159,7 +166,7 @@ const isMobileLayout = () => window.matchMedia('(max-width: 899px) and (min-heig
     }
 
     function nightOpacity() {
-        nightPane.style.opacity = nightOn && nightUrl ? String(1 - smoothStep(NIGHT.ZOOM_FADE_FROM, NIGHT.ZOOM_FADE_TO, map.getZoom())) : '0';
+        nightPane.style.opacity = nightOn && nightUrl && !preview ? String(1 - smoothStep(NIGHT.ZOOM_FADE_FROM, NIGHT.ZOOM_FADE_TO, map.getZoom())) : '0';
         if (gl) globeNight();
     }
 
@@ -190,20 +197,21 @@ const isMobileLayout = () => window.matchMedia('(max-width: 899px) and (min-heig
         RES: 0.5,
         MIN_ZOOM: 7,
         ZOOM_IN_FROM: 7, ZOOM_IN_TO: 9, ZOOM_OUT_FROM: 17, ZOOM_OUT_TO: 18.5,
-        EXAGGERATION: 2.5,
+        EXAGGERATION: 1.25,
         NORMAL_TEXELS: 1.5,
         GAIN: 3.5,
         LIGHT_GAIN: 2,
         LIGHT_FULL_DEG: 20,
         LIGHT_NONE_DEG: 45,
-        WATER_M: 1,
-        SHORE_M: 3,
+        WATER_M: 0.4,
+        SHORE_M: 1.6,
         CAST_STEPS: 32,
         CAST_PX: 360,
+        CAST_M: 4000,
         CAST_SHADE: 0.75,
         PENUMBRA_DEG: 1.5,
-        DUSK_FROM: 4,
-        DUSK_FULL: 0,
+        DUSK_FROM: 1,
+        DUSK_FULL: -4,
         PLAY_MS: 4000
     };
     const BUILDINGS = {
@@ -221,7 +229,7 @@ const isMobileLayout = () => window.matchMedia('(max-width: 899px) and (min-heig
         MAX_M: 120,
         RES: 0.5,
         EXAGGERATION: 1,
-        CAST_M: 150,
+        CAST_M: 800,
         CAST_STEPS: 40,
         SHADE: 0.7,
         PENUMBRA_DEG: 0.6,
@@ -242,8 +250,10 @@ const isMobileLayout = () => window.matchMedia('(max-width: 899px) and (min-heig
 
     function previewWindow(kind) {
         if (!sunInfo || sunInfo.state !== 'normal') return null;
-        const start = kind === 'rise' ? sunInfo.sunrise.getTime() : sunInfo.sunset.getTime() - 3600000;
-        return { start, end: start + 3600000 };
+        const start = kind === 'rise' ? sunInfo.amStart : sunInfo.pmStart;
+        const end = kind === 'rise' ? sunInfo.amEnd : sunInfo.pmEnd;
+        if (!start || !end || end.getTime() <= start.getTime()) return null;
+        return { start: start.getTime(), end: end.getTime() };
     }
     function previewTime() {
         const w = preview && previewWindow(preview.kind);
@@ -262,7 +272,7 @@ uniform float uScale, uH;            // screen pixels per canvas pixel; canvas h
 uniform float uY0, uYB;              // Mercator y (0..1) at the canvas top, per screen pixel
 uniform float uMPx;                  // metres per screen pixel at the equator
 uniform vec3 uSun;                   // east, north, up
-uniform float uMax, uEx, uGain, uLGain, uLFull, uLNone, uWater, uShore, uCastPx, uCastShade, uPen, uDusk;
+uniform float uMax, uEx, uGain, uLGain, uLFull, uLNone, uWater, uShore, uCastPx, uCastM, uCastShade, uPen, uDusk;
 uniform vec4 uShade, uLight;         // rgb + strength
 uniform vec2 uBSize;                 // building raster size in screen pixels (the canvas)
 uniform float uBld, uBMax, uBCast, uBShade, uBPen, uTerr;   // building fade, height at full red (already over uEx), reach (m), strength, soft edge; terrain weight
@@ -283,7 +293,7 @@ void main() {
     vec2 p = vec2(gl_FragCoord.x, uH - gl_FragCoord.y) * uScale;
     float v;
     float e0 = elev(p, v);
-    float land = smoothstep(uWater, uWater + uShore, e0);
+    float land = max(smoothstep(uWater, uWater + uShore, e0), 1.0 - smoothstep(-uWater - uShore, -uWater, e0));
     float dusk = uDusk * uCastShade * uShade.a;   // the shade over everything, water too, as the sun sets
     if (uDusk >= 1.0 || (land <= 0.0 && uBld <= 0.0)) { o = vec4(uShade.rgb * dusk, dusk); return; }
     float t = 3.14159265 * (1.0 - 2.0 * (uY0 + p.y * uYB));
@@ -320,9 +330,10 @@ void main() {
         light = clamp(raw * uLGain, 0.0, 1.0) * smoothstep(uLNone, uLFull, n.z);
         if (hz > 0.001 && uCastPx > 0.0) {
             float sh = 0.0;
+            float castPx = max(uCastPx, uCastM / max(mpx, 0.05));
             for (int i = 1; i <= STEPS; i++) {
                 float s = float(i) / float(STEPS);
-                float dist = s * s * uCastPx + uScale;
+                float dist = s * s * castPx + uScale;
                 float ray = e0 + dist * mpx * tanA;
                 if (ray > uMax) break;
                 float rise = elev(p + d * dist) - ray;
@@ -515,7 +526,7 @@ void main() {
             const t = previewTime(), c = map.getCenter();
             if (t === null) return;
             const sp = SunCalc.getPosition(new Date(t), c.lat, c.lng);
-            const az = sp.azimuth + Math.PI, alt = sp.altitude;
+            const az = sp.azimuth + Math.PI, alt = apparentAltitude(sp.altitude);
             const dusk = 1 - smoothStep(LIGHT.DUSK_FULL, LIGHT.DUSK_FROM, alt * 180 / Math.PI);
             const level = (L2, unit) => {
                 const g = L2.grid, tile = Math.pow(2, view.zoom - g.z) * 256;
@@ -546,6 +557,7 @@ void main() {
             gl.uniform1f(u.uWater, LIGHT.WATER_M);
             gl.uniform1f(u.uShore, LIGHT.SHORE_M);
             gl.uniform1f(u.uCastPx, LIGHT.CAST_PX);
+            gl.uniform1f(u.uCastM, LIGHT.CAST_M);
             gl.uniform1f(u.uCastShade, LIGHT.CAST_SHADE);
             gl.uniform1f(u.uPen, LIGHT.PENUMBRA_DEG * Math.PI / 180);
             gl.uniform1f(u.uDusk, dusk);
@@ -728,9 +740,11 @@ void main() {
         previewCard('set', on && preview.kind === 'set');
         if (!on) return;
         const card = pvCards[preview.kind], label = formatTime(new Date(previewTime()), sunInfo.timeZone);
+        const w = previewWindow(preview.kind);
         card.style.setProperty('--f', preview.f.toFixed(4));
         card.querySelector('.mini-pv').textContent = label;
-        card.setAttribute('aria-valuenow', String(Math.round(preview.f * 60)));
+        const spanMin = Math.max(1, Math.round(((w && w.end - w.start) || 3600000) / 60000));
+        card.setAttribute('aria-valuenow', String(Math.round(preview.f * spanMin)));
         card.setAttribute('aria-valuetext', label);
         previewRay();
         lightDraw();
@@ -744,7 +758,7 @@ void main() {
         card.setAttribute('aria-label', on ? name + ' golden hour light preview' : name + ' golden hour');
         if (on) {
             card.setAttribute('aria-valuemin', '0');
-            card.setAttribute('aria-valuemax', '60');
+            card.setAttribute('aria-valuemax', '100');
             ic.setAttribute('role', 'button');
             ic.setAttribute('tabindex', '0');
             ic.setAttribute('aria-label', 'Play the golden hour light');
@@ -885,7 +899,8 @@ void main() {
         const center = map.getCenter().wrap();
         const pad = n => String(n).padStart(2, '0');
         const dateStr = `${pad(date.getDate())}-${pad(date.getMonth() + 1)}-${date.getFullYear()}`;
-        const shareUrl = `${window.location.origin}${window.location.pathname}?lat=${+center.lat.toFixed(6)}&lng=${+center.lng.toFixed(6)}&date=${dateStr}`;
+        const z = globeOn ? globeUrlZoom() : map.getZoom().toFixed(1);
+        const shareUrl = `${window.location.origin}${window.location.pathname}?lat=${+center.lat.toFixed(6)}&lng=${+center.lng.toFixed(6)}&date=${dateStr}&z=${z}`;
         copyToClipboard(shareUrl);
         showToast('Link copied to clipboard');
         shareUsed = true;
@@ -1012,71 +1027,18 @@ void main() {
         el('prvDeny').setAttribute('aria-pressed', String(consent === 'denied'));
         el('prvAllow').disabled = browserSignal;
     }
-    const welcome = el('welcome');
     const appRoot = el('app');
     let tourQueued = false, tourOpen = false;
-    let welcomeOpener = null;
     const loadVeil = el('loadVeil');
     if (loadVeil) loadVeil.addEventListener('animationend', () => loadVeil.remove(), { once: true });
 
-    function openWelcome(opener) {
-        welcomeOpener = opener || null;
-        welcome.hidden = false;
-        appRoot.setAttribute('inert', '');
-        el('toast').setAttribute('inert', '');
-        requestAnimationFrame(() => welcome.classList.add('open'));
-        refreshConsentUI();
-        focusWelcome();
-    }
-    function focusWelcome() { welcome.focus({ preventScroll: true }); }
-
-    function closeWelcome() {
-        welcome.classList.remove('open');
-        appRoot.removeAttribute('inert');
-        el('toast').removeAttribute('inert');
-        setTimeout(() => { welcome.hidden = true; }, reducedMotion() ? 0 : 320);
-        if (welcomeOpener && welcomeOpener.focus) welcomeOpener.focus({ preventScroll: true });
-        maybeStartTour();
-        supportWelcomeClosed();
-        consentWelcomeClosed();
-    }
-
-    appRoot.setAttribute('inert', '');
     refreshConsentUI();
-    focusWelcome();
-
-    el('startButton').addEventListener('click', () => closeWelcome());
-    el('startButton').addEventListener('click', e => {
-        if (reducedMotion()) return;
-        const btn = e.currentTarget;
-        const r = btn.getBoundingClientRect();
-        const size = Math.max(r.width, r.height) * 2.2;
-        const ripple = document.createElement('span');
-        ripple.className = 'welcome-ripple';
-        ripple.setAttribute('aria-hidden', 'true');
-        ripple.style.width = ripple.style.height = size + 'px';
-        ripple.style.left = (e.detail === 0 ? r.width / 2 : e.clientX - r.left) + 'px';
-        ripple.style.top = (e.detail === 0 ? r.height / 2 : e.clientY - r.top) + 'px';
-        btn.appendChild(ripple);
-        setTimeout(() => ripple.remove(), 600);
-    });
     el('consentAccept').addEventListener('click', () => {
         if (setConsent('granted')) showToast('Analytics on'); else showToast('Your browser blocks storage, so analytics stays off.');
     });
     el('consentDecline').addEventListener('click', () => { setConsent('denied'); showToast('Analytics off'); });
-    welcome.addEventListener('keydown', e => {
-        if (e.key === 'Escape' && welcomeOpener) { closeWelcome(); return; }
-        if (e.key === 'Tab') {
-            const items = Array.from(welcome.querySelectorAll('button:not([hidden]), a[href], input, [tabindex="0"]'))
-                .filter(n => n.offsetParent !== null);
-            if (!items.length) return;
-            const first = items[0], last = items[items.length - 1];
-            if (e.shiftKey && (document.activeElement === first || document.activeElement === welcome)) { e.preventDefault(); last.focus(); }
-            else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-        }
-    });
 
-    el('infoBtn').addEventListener('click', () => openWelcome(el('toolsBtn')));
+    el('infoBtn').addEventListener('click', () => setFaqPanel(true, false));
 
     const TOUR_KEY = 'ghm-tour-done';
     const tourCard = el('tourCard');
@@ -1164,7 +1126,7 @@ void main() {
     function startTour() {
         clearTimeout(tourTimer);
         if (tourOpen) return;
-        if (!welcome.hidden || menuIsOpen() || calOpen || !privacyPanel.hidden || !faqPanel.hidden || appRoot.classList.contains('is-searching')) {
+        if (menuIsOpen() || calOpen || !privacyPanel.hidden || !faqPanel.hidden || appRoot.classList.contains('is-searching')) {
             tourQueued = false;
             consentWelcomeClosed();
             return;
@@ -1180,7 +1142,7 @@ void main() {
         requestAnimationFrame(() => { tourCard.classList.add('show'); tourRing.classList.add('show'); });
         clearInterval(tourPoll);
         tourPoll = setInterval(() => {
-            if (appRoot.classList.contains('is-searching') || menuIsOpen() || calOpen || !welcome.hidden || !privacyPanel.hidden || !faqPanel.hidden) { endTour(false); return; }
+            if (appRoot.classList.contains('is-searching') || menuIsOpen() || calOpen || !privacyPanel.hidden || !faqPanel.hidden) { endTour(false); return; }
             tourPlace(false);
         }, 400);
     }
@@ -1309,7 +1271,7 @@ void main() {
                 for (let i = 0; i < 7; i++) {
                     const d = calDay(y, m, 1 - lead + w * 7 + i);
                     const sel = calSameDay(d, date);
-                    const tod = calSameDay(d, today);
+                    const tod = calSameDay(d, today());
                     const cls = 'cal-day' + (d.getMonth() !== m ? ' is-out' : '') + (sel ? ' is-sel' : '') + (tod ? ' is-today' : '');
                     html += `<button type="button" role="gridcell" class="${cls}" data-t="${d.getTime()}" tabindex="${calSameDay(d, f) ? 0 : -1}"`
                         + ` aria-selected="${sel}"${tod ? ' aria-current="date"' : ''}${calInRange(d) ? '' : ' disabled'} aria-label="${calLabel(d)}">${d.getDate()}</button>`;
@@ -1321,7 +1283,8 @@ void main() {
             let html = '';
             for (let k = 0; k < 12; k++) {
                 const sel = date.getFullYear() === y && date.getMonth() === k;
-                const tod = today.getFullYear() === y && today.getMonth() === k;
+                const now = today();
+                const tod = now.getFullYear() === y && now.getMonth() === k;
                 html += `<button type="button" class="cal-month${sel ? ' is-sel' : ''}${tod ? ' is-today' : ''}" data-m="${k}" tabindex="${k === m ? 0 : -1}"`
                     + ` aria-pressed="${sel}"${tod ? ' aria-current="date"' : ''} aria-label="${FULL_MONTHS[k]} ${y}">${MONTH_NAMES[k]}</button>`;
             }
@@ -1412,7 +1375,7 @@ void main() {
 
     calBtn.addEventListener('click', () => { if (calOpen) closeCal(true); else openCal(); });
     el('calClose').addEventListener('click', () => closeCal(true));
-    el('calToday').addEventListener('click', () => selectCalDate(calDay(today.getFullYear(), today.getMonth(), today.getDate())));
+    el('calToday').addEventListener('click', () => { const t = placeTodayParts(); selectCalDate(calDay(t.y, t.m, t.d)); });
     calPrev.addEventListener('click', () => { calFocusDate = calAddMonths(calFocusDate, calMode === 'days' ? -1 : -12); renderCal(false); });
     calNext.addEventListener('click', () => { calFocusDate = calAddMonths(calFocusDate, calMode === 'days' ? 1 : 12); renderCal(false); });
     calTitle.addEventListener('click', () => setCalMode(calMode === 'days' ? 'months' : 'days', true));
@@ -1520,11 +1483,20 @@ void main() {
 
     function formatDateLabel(d) {
         const base = `${DAY_NAMES[d.getDay()]} ${d.getDate()} ${MONTH_NAMES[d.getMonth()]}`;
-        return d.getFullYear() === today.getFullYear() ? base : `${base} ${d.getFullYear()}`;
+        const now = today();
+        return d.getFullYear() === now.getFullYear() ? base : `${base} ${d.getFullYear()}`;
+    }
+
+    function placeTodayParts() {
+        const c = map.getCenter();
+        const tz = getTimeZone(c.lat, c.lng);
+        const nowLoc = moment.tz(Date.now(), tz);
+        return { y: nowLoc.year(), m: nowLoc.month(), d: nowLoc.date() };
     }
 
     function isToday(d) {
-        return d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
+        const t = placeTodayParts();
+        return d.getFullYear() === t.y && d.getMonth() === t.m && d.getDate() === t.d;
     }
 
     function updateDateLabel() {
@@ -1551,8 +1523,8 @@ void main() {
                 const c = center.wrap();
                 const pad = n => String(n).padStart(2, '0');
                 const dateStr = `${pad(date.getDate())}-${pad(date.getMonth() + 1)}-${date.getFullYear()}`;
-                const z = globeOn ? `&z=${globeUrlZoom()}` : '';
-                const q = `?lat=${c.lat.toFixed(5)}&lng=${c.lng.toFixed(5)}&date=${dateStr}${z}`;
+                const z = globeOn ? globeUrlZoom() : map.getZoom().toFixed(1);
+                const q = `?lat=${c.lat.toFixed(5)}&lng=${c.lng.toFixed(5)}&date=${dateStr}&z=${z}`;
                 history.replaceState(null, '', window.location.pathname + q);
             } catch (e) { }
         }, 400);
@@ -1591,18 +1563,39 @@ void main() {
         refs.notice.hidden = state === 'normal';
     }
 
+    const asDate = t => {
+        const d = t ? new Date(t) : null;
+        return d && !isNaN(d.getTime()) ? d : null;
+    };
+
+    function goldenHourBounds(times, lat, lng, sunrise, sunset) {
+        const noon = asDate(times.solarNoon) || new Date((sunrise.getTime() + sunset.getTime()) / 2);
+        let amEnd = asDate(times.goldenHourEnd);
+        let pmStart = asDate(times.goldenHour);
+        const noonAlt = SunCalc.getPosition(noon, lat, lng).altitude * (180 / Math.PI);
+        const allDay = !amEnd || !pmStart || noonAlt < 6;
+        if (allDay) {
+            amEnd = noon;
+            pmStart = noon;
+        } else if (amEnd.getTime() > pmStart.getTime()) {
+            amEnd = noon;
+            pmStart = noon;
+        }
+        return { amStart: sunrise, amEnd, pmStart, pmEnd: sunset, allDay, noon };
+    }
+
     function calculateGoldenHour(latlng) {
         const { lat, lng } = latlng;
         const { timeZone, times } = getSunTimes(lat, lng);
 
-        const sunrise = times.sunrise ? new Date(times.sunrise) : NaN;
-        const sunset = times.sunset ? new Date(times.sunset) : NaN;
+        const sunrise = asDate(times.sunrise);
+        const sunset = asDate(times.sunset);
 
         updateDateLabel();
 
         let signature;
 
-        if (isNaN(sunrise) && isNaN(sunset)) {
+        if (!sunrise && !sunset) {
             const noonAltitude = SunCalc.getPosition(times.solarNoon, lat, lng).altitude;
             if (noonAltitude > 0) {
                 setState('polar-day');
@@ -1613,24 +1606,30 @@ void main() {
                 setState('polar-night');
                 refs.noticeIcon.setAttribute('href', '#i-moon');
                 setText(refs.noticeTitle, 'Polar night');
-                setText(refs.noticeText, 'The sun stays below the horizon all day here, so there is no sunrise or sunset golden hour.');
+                const dawn = asDate(times.dawn), dusk = asDate(times.dusk);
+                setText(refs.noticeText, dawn && dusk
+                    ? `The sun stays below the horizon all day here. Civil twilight still runs from ${formatTime(dawn, timeZone)} to ${formatTime(dusk, timeZone)}.`
+                    : 'The sun stays below the horizon all day here, so there is no sunrise or sunset golden hour.');
             }
             sunInfo = { state: dock.dataset.state, timeZone };
             signature = dock.dataset.state;
-        } else if (isNaN(sunrise.getTime()) || isNaN(sunset.getTime())) {
+        } else if (!sunrise || !sunset) {
             setState('partial');
             refs.noticeIcon.setAttribute('href', '#i-sun');
-            setText(refs.noticeTitle, 'No golden hour today');
-            setText(refs.noticeText, 'No sunrise or sunset at this location.');
+            setText(refs.noticeTitle, 'No full golden hour today');
+            setText(refs.noticeText, sunrise
+                ? 'The sun rises here today but does not set, so there is no evening golden hour.'
+                : 'The sun sets here today but does not rise, so there is no morning golden hour.');
             sunInfo = { state: 'partial', timeZone };
             signature = 'partial';
         } else {
             setState('normal');
-            const amFrom = formatTime(sunrise, timeZone);
-            const amTo = formatTime(new Date(sunrise.getTime() + 3600000), timeZone);
-            const pmFrom = formatTime(new Date(sunset.getTime() - 3600000), timeZone);
-            const pmTo = formatTime(sunset, timeZone);
-            signature = [amFrom, amTo, pmFrom, pmTo, timeZone].join('|');
+            const bounds = goldenHourBounds(times, lat, lng, sunrise, sunset);
+            const amFrom = formatTime(bounds.amStart, timeZone);
+            const amTo = formatTime(bounds.amEnd, timeZone);
+            const pmFrom = formatTime(bounds.pmStart, timeZone);
+            const pmTo = formatTime(bounds.pmEnd, timeZone);
+            signature = [amFrom, amTo, pmFrom, pmTo, timeZone, bounds.allDay ? 'all' : 'gh'].join('|');
 
             const changedAm = refs.amFrom.textContent !== amFrom || refs.amTo.textContent !== amTo;
             const changedPm = refs.pmFrom.textContent !== pmFrom || refs.pmTo.textContent !== pmTo;
@@ -1647,7 +1646,11 @@ void main() {
                 if (changedAm) pop(refs.miniAm);
                 if (changedPm) pop(refs.miniPm);
             }
-            sunInfo = { state: 'normal', timeZone, lat, lng, sunrise, sunset, amFrom, amTo, pmFrom, pmTo };
+            sunInfo = {
+                state: 'normal', timeZone, lat, lng, sunrise, sunset,
+                amStart: bounds.amStart, amEnd: bounds.amEnd, pmStart: bounds.pmStart, pmEnd: bounds.pmEnd,
+                amFrom, amTo, pmFrom, pmTo, allDay: bounds.allDay
+            };
         }
 
         drawArc();
@@ -1683,8 +1686,8 @@ void main() {
         const sr = info.sunrise.getTime();
         const ss = info.sunset.getTime();
         const nowMin = minuteOf(nowMs);
-        const am0 = minuteOf(sr), am1 = minuteOf(sr + 3600000);
-        const pm0 = minuteOf(ss - 3600000), pm1 = minuteOf(ss);
+        const am0 = minuteOf(info.amStart.getTime()), am1 = minuteOf(info.amEnd.getTime());
+        const pm0 = minuteOf(info.pmStart.getTime()), pm1 = minuteOf(info.pmEnd.getTime());
         out.frac = (nowMs >= sr && nowMs <= ss) ? (nowMs - sr) / (ss - sr) : null;
         if (nowMin >= am0 && nowMin < am1) out.now = 'am';
         else if (nowMin >= pm0 && nowMin < pm1) out.now = 'pm';
@@ -1723,11 +1726,12 @@ void main() {
     function drawArc() {
         if (!sunInfo || sunInfo.state !== 'normal') { clearArc(); return; }
         const day = sunInfo.sunset.getTime() - sunInfo.sunrise.getTime();
-        const g = Math.min(0.5, 3600000 / day);
+        const amG = Math.min(0.5, Math.max(0, (sunInfo.amEnd.getTime() - sunInfo.sunrise.getTime()) / day));
+        const pmG = Math.min(0.5, Math.max(0, (sunInfo.sunset.getTime() - sunInfo.pmStart.getTime()) / day));
         const p0 = arcPt(0);
         const p1 = arcPt(1);
-        const am = arcPath(0, g);
-        const pm = arcPath(1 - g, 1);
+        const am = arcPath(0, amG);
+        const pm = arcPath(1 - pmG, 1);
         arcEl.innerHTML =
             '<defs>' +
             '<linearGradient id="arcGold" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffd46b"/><stop offset="1" stop-color="#f5a00b"/></linearGradient>' +
@@ -2167,7 +2171,7 @@ void main() {
         if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
         const t = e.target;
         if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-        if (!welcome.hidden || calOpen) return;
+        if (calOpen) return;
         e.preventDefault();
         openSearch();
     });
@@ -2216,7 +2220,12 @@ void main() {
         searchBox.classList.add('has-results');
     }
 
+    function leaveGlobeForMapAction() {
+        if (globeOn) showFlat(true);
+    }
+
     function pickResult(result, label) {
+        leaveGlobeForMapAction();
         const [firstLat, secondLat, firstLng, secondLng] = result.boundingbox.map(Number);
         const bounds = new L.LatLngBounds([firstLat, firstLng], [secondLat, secondLng]);
         map.fitBounds(bounds);
@@ -2314,7 +2323,8 @@ void main() {
         el('menuLocate').hidden = true;
     }
     locateBtn.addEventListener('click', () => {
-        if (geo.isActive()) geo.deactivate(); else geo.activate();
+        if (geo.isActive()) geo.deactivate();
+        else { leaveGlobeForMapAction(); geo.activate(); }
         syncLocate();
     });
     function syncLocate() {
@@ -2366,7 +2376,7 @@ void main() {
         return sState.sessions >= 2 && sActions >= SUPPORT.MIN_ACTIONS;
     }
     function supportOverlayOpen() {
-        return tourOpen || !welcome.hidden || calOpen || menuIsOpen() || attribIsOpen() || !privacyPanel.hidden || !faqPanel.hidden || appRoot.classList.contains('is-searching');
+        return tourOpen || calOpen || menuIsOpen() || attribIsOpen() || !privacyPanel.hidden || !faqPanel.hidden || appRoot.classList.contains('is-searching');
     }
     function supportCollides() {
         const r = supportPrompt.getBoundingClientRect();
@@ -2409,7 +2419,7 @@ void main() {
         if (hadFocus || returnFocus) toolsBtn.focus({ preventScroll: true });
     }
     function supportAction() {
-        if (!sStarted || !welcome.hidden) return;
+        if (!sStarted) return;
         sActions++;
         supportSchedule();
     }
@@ -2486,7 +2496,7 @@ void main() {
     let shareHintOn = false, shareHintShown = 0, shareIdleSince = 0, shareHintAt = 0, shareHintKey = '', shareHintFade = null;
     const sharePosKey = () => { const c = map.getCenter(); return c.lat.toFixed(4) + ',' + c.lng.toFixed(4) + ',' + map.getZoom(); };
     function shareHintBlocked() {
-        return document.hidden || tourOpen || tourQueued || !welcome.hidden || calOpen || menuIsOpen() || attribIsOpen() || !privacyPanel.hidden || !faqPanel.hidden
+        return document.hidden || tourOpen || tourQueued || calOpen || menuIsOpen() || attribIsOpen() || !privacyPanel.hidden || !faqPanel.hidden
             || !supportPrompt.hidden || !consentBanner.hidden || appRoot.classList.contains('is-searching') || mapEl.classList.contains('is-moving');
     }
     function shareHintSeen() {
@@ -2855,4 +2865,6 @@ void main() {
 
     refresh();
     sunArrowsFade();
+    supportWelcomeClosed();
+    consentWelcomeClosed();
 });
