@@ -66,7 +66,7 @@
   <main>
     <a class="back" href="/">&larr; Back to Golden Hour Map</a>
     <h1>Privacy &amp; cookies</h1>
-    <p class="updated">Last updated 27 October 2026</p>
+    <p class="updated">Last updated 22 December 2026</p>
 
     <p class="lead">Golden Hour Map is free, with no accounts and no ads. It uses Google Analytics cookies only if you accept them, and you can change your mind at any time.</p>
 
@@ -107,6 +107,8 @@
       <li><code>ghm-hint-seen</code>: that you saw the older "move the map" hint, kept only so returning visitors are not shown the new tips.</li>
       <li><code>ghm-support</code>: when we last showed the optional support message, so we do not repeat it.</li>
       <li><code>ghm-tour-done</code>: that you have finished or skipped the first-visit tips, so they are not shown again.</li>
+      <li><code>ghm-spots-v1</code>: shooting spots you choose to save, kept only on this device.</li>
+      <li><code>ghm-recent-v1</code>: recent place searches, kept only on this device.</li>
     </ul>
     <p>The app also keeps a copy of its own files in your browser (a service worker cache) so it can work offline.</p>
 
@@ -118,6 +120,7 @@
       <li><strong>Mapterhorn</strong> provides the open elevation data used to preview golden hour light on hills and valleys, only when you turn that preview on.</li>
       <li><strong>OpenFreeMap</strong> provides OpenStreetMap building outlines and heights for the area you are viewing, used to show building shadows, only when the light preview is on and the map is zoomed in to street level.</li>
       <li><strong>OpenStreetMap Nominatim</strong> receives the place you type into search.</li>
+      <li><strong>Open-Meteo</strong> receives the map centre and returns a free cloud, visibility and precipitation forecast used for the golden light quality indicator. No account or API key is used.</li>
       <li><strong>unpkg</strong> and <strong>Google Cloud Storage</strong> deliver code libraries the app needs (Leaflet and the offline service worker library).</li>
       <li><strong>Buy Me a Coffee</strong> handles donations if you choose to give. That happens on Buy Me a Coffee's own site, which opens in a new tab and has its own privacy policy. No information from a donation reaches this site.</li>
     </ul>

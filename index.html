@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-GB">
 
 <head>
   <meta charset="utf-8" />
@@ -38,7 +38,7 @@
     "applicationCategory": "PhotographyApplication",
     "operatingSystem": "Any (web browser)",
     "browserRequirements": "Requires JavaScript",
-    "inLanguage": "en",
+    "inLanguage": "en-GB",
     "isAccessibleForFree": true,
     "image": "https://goldenhourmap.com/android-icon-512x512.png",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "GBP" }
@@ -125,10 +125,8 @@
   <script defer src="Control.OSMGeocoder.js"></script>
   <script defer src="suncalc.js"></script>
   <script defer src="geolet.js"></script>
-  <script defer src="lib/moment/moment.min.js"></script>
-  <script defer src="lib/moment-timezone/moment-timezone-with-data.min.js"></script>
   <script defer src="lib/tz-lookup/tz.js"></script>
-  <script defer src="app.js"></script>
+  <script type="module" src="js/main.js"></script>
 </head>
 
 <body>
@@ -191,6 +189,7 @@
   <div id="app">
     <div id="map"></div>
     <div id="globe" aria-label="Globe. Zoom in for the map" role="region"></div>
+    <div id="skyGlow" class="sky-glow" aria-hidden="true"></div>
     <svg id="sunArrows" class="sun-arrows" aria-hidden="true" focusable="false"></svg>
 
     <div class="map-centre" aria-hidden="true"><i class="map-centre-dot"></i></div>
@@ -232,6 +231,11 @@
         <button id="zoomOut" class="menu-item menu-zoom" type="button" role="menuitem" tabindex="-1" data-keep="1"><svg class="ic" aria-hidden="true"><use href="#i-minus" /></svg><span>Zoom out</span></button>
         <div class="menu-sep" role="separator"></div>
         <button id="shareBtn" class="menu-item" type="button" role="menuitem" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-share" /></svg><span>Copy share link</span></button>
+        <button id="saveSpotBtn" class="menu-item" type="button" role="menuitem" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-pin" /></svg><span>Save this spot</span></button>
+        <button id="spotsBtn" class="menu-item" type="button" role="menuitem" tabindex="-1" data-keep="1" aria-expanded="false" aria-controls="spotsPanel"><svg class="ic" aria-hidden="true"><use href="#i-pin" /></svg><span>Saved spots</span></button>
+        <div id="spotsPanel" class="spots-panel" hidden>
+          <div id="spotsList"></div>
+        </div>
         <button id="faqBtn" class="menu-item" type="button" role="menuitem" tabindex="-1" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-sun" /></svg><span>Golden hour?</span></button>
         <button id="privacyBtn" class="menu-item" type="button" role="menuitem" tabindex="-1" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-shield" /></svg><span>Privacy &amp; cookies</span></button>
         <button id="tipsBtn" class="menu-item" type="button" role="menuitem" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-pan" /></svg><span>Show tips again</span></button>
@@ -267,11 +271,14 @@
     </aside>
 
     <section id="dock" class="dock glass" aria-label="Golden hour times" data-state="loading" data-expanded="false">
+      <div class="dock-handle" aria-hidden="true"></div>
       <div id="detail" class="detail">
         <div class="detail-inner">
           <div class="arc-box">
             <svg id="arc" class="arc" viewBox="-40 -14 392 186" role="img" aria-label="Sun path for the day"></svg>
           </div>
+          <p id="horizonNote" class="horizon-note" hidden></p>
+          <div id="skyDetail" class="sky-detail" hidden></div>
           <div class="arc-ends">
             <div class="arc-end arc-end-l">
               <span class="lbl">Sunrise</span>
@@ -294,6 +301,7 @@
           <div class="mini-txt">
             <span class="mini-label">Morning<span id="nowAm" hidden> &middot; now</span></span>
             <span class="mini-time"><span id="amFrom">--:--</span><span class="dash">&ndash;</span><span id="amTo">--:--</span></span>
+            <button id="amQuality" class="mini-quality" type="button" hidden></button>
           </div>
           <span class="mini-pv" aria-hidden="true"></span>
         </article>
@@ -303,6 +311,7 @@
           <div class="mini-txt">
             <span class="mini-label">Evening<span id="nowPm" hidden> &middot; now</span></span>
             <span class="mini-time"><span id="pmFrom">--:--</span><span class="dash">&ndash;</span><span id="pmTo">--:--</span></span>
+            <button id="pmQuality" class="mini-quality" type="button" hidden></button>
           </div>
           <span class="mini-pv" aria-hidden="true"></span>
         </article>
@@ -341,7 +350,7 @@
       <button id="attribToggle" class="attrib-link" type="button" aria-expanded="false" aria-controls="attribPop" aria-haspopup="dialog">Attribution</button>
       <div id="attribPop" class="attrib-pop glass" role="dialog" aria-label="Map credits" hidden>
         <div class="attrib-head"><h2>Map credits</h2><button id="attribClose" class="attrib-close" type="button" aria-label="Close credits" title="Close"><svg class="ic ic-xs" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button></div>
-        <p id="attribText" class="attrib-text">Tiles &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a> &mdash; Esri, HERE, Garmin, Intermap, increment P Corp., GEBCO, USGS, FAO, NPS, NRCAN, GeoBase, IGN, Kadaster NL, Ordnance Survey, Esri Japan, METI, Esri China (Hong Kong), &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, and the GIS User Community. Search: <a href="https://nominatim.openstreetmap.org/" target="_blank" rel="noopener">Nominatim</a> &copy; OpenStreetMap contributors. Map by <a href="https://leafletjs.com/" target="_blank" rel="noopener">Leaflet</a>, location by <a href="https://github.com/rhlt/leaflet-geolet" target="_blank" rel="noopener">Geolet</a>. Terrain &copy; <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn</a> (Copernicus GLO-30, Environment Agency and other open data). Buildings: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). <a href="/privacy.html" target="_blank" rel="noopener">Privacy &amp; cookies</a>.</p>
+        <p id="attribText" class="attrib-text">Tiles &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a> &mdash; Esri, HERE, Garmin, Intermap, increment P Corp., GEBCO, USGS, FAO, NPS, NRCAN, GeoBase, IGN, Kadaster NL, Ordnance Survey, Esri Japan, METI, Esri China (Hong Kong), &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, and the GIS User Community. Search: <a href="https://nominatim.openstreetmap.org/" target="_blank" rel="noopener">Nominatim</a> &copy; OpenStreetMap contributors. Map by <a href="https://leafletjs.com/" target="_blank" rel="noopener">Leaflet</a>, location by <a href="https://github.com/rhlt/leaflet-geolet" target="_blank" rel="noopener">Geolet</a>. Terrain &copy; <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn</a> (Copernicus GLO-30, Environment Agency and other open data). Buildings: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). Sky forecast: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. <a href="/privacy.html" target="_blank" rel="noopener">Privacy &amp; cookies</a>.</p>
       </div>
     </div>
 

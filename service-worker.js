@@ -1,4 +1,4 @@
-const CACHE = "pwabuilder-GHM-v4.2.6";
+const CACHE = "pwabuilder-GHM-v4.3.0";
 const ASSET_CACHE = CACHE + "-assets";
 const TILE_CACHE = CACHE + "-tiles";
 const TILE_MAX = 1500;
@@ -11,6 +11,14 @@ const PRECACHE_OWN = [
   "/index.html",
   "/base.css",
   "/app.js",
+  "/js/main.js",
+  "/js/app.js",
+  "/js/time.js",
+  "/js/sun.js",
+  "/js/weather.js",
+  "/js/horizon.js",
+  "/js/spots.js",
+  "/js/recent.js",
   "/suncalc.js",
   "/geolet.js",
   "/Control.OSMGeocoder.js",
@@ -37,8 +45,6 @@ const PRECACHE_LIB = [
   "/lib/leaflet/images/layers.png",
   "/lib/leaflet/images/layers-2x.png",
   "/lib/leaflet/images/marker-icon.png",
-  "/lib/moment/moment.min.js",
-  "/lib/moment-timezone/moment-timezone-with-data.min.js",
   "/lib/tz-lookup/tz.js",
   "/lib/maplibre-gl/maplibre-gl.css",
   "/lib/maplibre-gl/maplibre-gl.js"
@@ -48,6 +54,7 @@ const TILE_HOSTS = ["server.arcgisonline.com", "tiles.mapterhorn.com"];
 
 const NO_CACHE_HOSTS = [
   "nominatim.openstreetmap.org",
+  "api.open-meteo.com",
   "tiles.openfreemap.org",
   "www.googletagmanager.com",
   "www.google-analytics.com"
