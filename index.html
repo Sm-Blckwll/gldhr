@@ -183,6 +183,7 @@
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.8-5.7-6.8-11.2a6.8 6.8 0 0 1 13.6 0C18.8 15.3 12 21 12 21Z" /><circle cx="12" cy="9.8" r="2.4" /></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.6" /><path d="m20 20-4.4-4.4" /></symbol>
     <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 2.7 4.8 6.2 4.8c2.1 0 3.6 1.1 4.6 2.7h2.4c1-1.6 2.5-2.7 4.6-2.7 3.5 0 5.3 3.6 3.8 7C19.5 16.4 12 21 12 21z" /></symbol>
+    <symbol id="i-weather" viewBox="0 0 24 24"><path d="M12 2.8v1.7M5.1 6.1 3.9 4.9M18.9 6.1 20.1 4.9M3.4 12H1.8M22.2 12h-1.6" /><circle cx="12" cy="10.2" r="3.15" /><path d="M7.2 18.8h9.6a3.35 3.35 0 0 0 .25-6.7 4.55 4.55 0 0 0-8.7-1.15A3.45 3.45 0 0 0 7.2 18.8Z" /></symbol>
   </svg>
 
   <h1 class="sr-only">Golden Hour Map: when is golden hour today at your location</h1>
@@ -217,6 +218,18 @@
       <button id="locateBtn" class="ctl glass" type="button" aria-label="Show my location" title="Show my location" aria-pressed="false">
         <svg class="ic" aria-hidden="true"><use href="#i-locate" /></svg>
       </button>
+      <div id="weatherWrap" class="weather-wrap">
+        <button id="weatherBtn" class="ctl glass" type="button" aria-label="Golden light weather" title="Golden light weather" aria-haspopup="dialog" aria-expanded="false" aria-controls="weatherPanel">
+          <svg class="ic" aria-hidden="true"><use href="#i-weather" /></svg>
+        </button>
+        <div id="weatherPanel" class="weather-panel glass" role="dialog" aria-labelledby="weatherTitle" hidden>
+          <div class="weather-head">
+            <h2 id="weatherTitle">Golden light</h2>
+            <button id="weatherClose" class="sp-close" type="button" aria-label="Close" title="Close"><svg class="ic ic-xs" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
+          </div>
+          <div id="weatherBody" class="weather-body" aria-live="polite"></div>
+        </div>
+      </div>
       <div id="shareWrap" class="share-wrap">
         <span class="share-ring" aria-hidden="true"></span>
         <button id="shareFab" class="ctl glass" type="button" aria-label="Share this spot" title="Share this spot">
@@ -277,8 +290,6 @@
           <div class="arc-box">
             <svg id="arc" class="arc" viewBox="-40 -14 392 186" role="img" aria-label="Sun path for the day"></svg>
           </div>
-          <p id="horizonNote" class="horizon-note" hidden></p>
-          <div id="skyDetail" class="sky-detail" hidden></div>
           <div class="arc-ends">
             <div class="arc-end arc-end-l">
               <span class="lbl">Sunrise</span>
@@ -301,7 +312,6 @@
           <div class="mini-txt">
             <span class="mini-label">Morning<span id="nowAm" hidden> &middot; now</span></span>
             <span class="mini-time"><span id="amFrom">--:--</span><span class="dash">&ndash;</span><span id="amTo">--:--</span></span>
-            <button id="amQuality" class="mini-quality" type="button" hidden></button>
           </div>
           <span class="mini-pv" aria-hidden="true"></span>
         </article>
@@ -311,7 +321,6 @@
           <div class="mini-txt">
             <span class="mini-label">Evening<span id="nowPm" hidden> &middot; now</span></span>
             <span class="mini-time"><span id="pmFrom">--:--</span><span class="dash">&ndash;</span><span id="pmTo">--:--</span></span>
-            <button id="pmQuality" class="mini-quality" type="button" hidden></button>
           </div>
           <span class="mini-pv" aria-hidden="true"></span>
         </article>
