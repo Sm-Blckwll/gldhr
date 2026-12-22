@@ -88,13 +88,13 @@ L.Control.OSMGeocoder = L.Control.extend({
 	},
 	_isLatLon : function (q) {
 		//"lon lat" => xx.xxx x.xxxxx
-		var re = /(-?\d+\.\d+)\s*[,;]?\s*(-?\d+\.\d+)/;
+		var re = /^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/;
 		var m = re.exec(q);
-		// accept "51.5, -0.12" as well as "51.5 -0.12", but only real coordinates
+		// accept "51.5, -0.12", "51, 0", and "51.5 -0.12", but only real coordinates
 		if (m != undefined && Math.abs(m[1]) <= 90 && Math.abs(m[2]) <= 180) return m;
 
 		//lat...xx.xxx...lon...x.xxxxx
-		re = /lat\D*(-?\d+\.\d+)\D*lon\D*(-?\d+\.\d+)/;
+		re = /lat\D*(-?\d+(?:\.\d+)?)\D*lon\D*(-?\d+(?:\.\d+)?)/;
 		m = re.exec(q);
 		//showRegExpResult(m);
 		if (m != undefined && Math.abs(m[1]) <= 90 && Math.abs(m[2]) <= 180) return m;

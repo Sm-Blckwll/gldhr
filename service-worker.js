@@ -14,6 +14,7 @@ const PRECACHE_OWN = [
   "/suncalc.js",
   "/geolet.js",
   "/Control.OSMGeocoder.js",
+  "/vector-tile.js",
   "/manifest.json",
   "/magnifying-glass-solid.svg",
   "/favicon-32x32.png",
@@ -43,7 +44,7 @@ const PRECACHE_LIB = [
   "/lib/maplibre-gl/maplibre-gl.js"
 ];
 
-const TILE_HOSTS = ["server.arcgisonline.com"];
+const TILE_HOSTS = ["server.arcgisonline.com", "tiles.mapterhorn.com"];
 
 const NO_CACHE_HOSTS = [
   "nominatim.openstreetmap.org",
