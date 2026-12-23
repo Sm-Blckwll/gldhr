@@ -111,14 +111,15 @@ assert(scoreEvent(sample(), 95, 90, 'rise').score < 50, 'heavy distant low cloud
 console.log('  local max drop', localSweep.maxDrop, 'distant max drop', distantSweep.maxDrop);
 
 console.log('ratingFor guards non-finite scores');
-assertEqual(ratingFor(NaN).label, 'Poor', 'NaN is not Epic');
-assertEqual(ratingFor(undefined).label, 'Poor', 'undefined is not Epic');
-assertEqual(ratingFor(Infinity).label, 'Poor', 'Infinity is not Epic');
+assertEqual(ratingFor(NaN).label, 'Poor', 'NaN is not Amazing');
+assertEqual(ratingFor(undefined).label, 'Poor', 'undefined is not Amazing');
+assertEqual(ratingFor(Infinity).label, 'Poor', 'Infinity is not Amazing');
 assertEqual(ratingFor(24).label, 'Poor', '24 Poor');
 assertEqual(ratingFor(25).label, 'Fair', '25 Fair');
 assertEqual(ratingFor(50).label, 'Good', '50 Good');
 assertEqual(ratingFor(70).label, 'Great', '70 Great');
-assertEqual(ratingFor(85).label, 'Epic', '85 Epic');
+assertEqual(ratingFor(85).label, 'Amazing', '85 Amazing');
+assertEqual(ratingFor(85).grade, 'amazing', '85 amazing grade');
 
 console.log('horizon chips use unified thresholds');
 assertEqual(horizonStatus(29.9), 'open', '29.9 open');
@@ -142,7 +143,7 @@ assert(/rain|shower/i.test(rainyClear.detail), 'rainy clear sky mentions rain');
 
 const hazyGreat = scoreEvent(sample({ vis: 7000, rh: 70 }), 10, 90, 'rise');
 if (hazyGreat.score >= 70) {
-    assert(!/hazy|moist air|humidity/i.test(hazyGreat.detail), `Great/Epic score should not use hazy copy: ${hazyGreat.score} ${hazyGreat.detail}`);
+    assert(!/hazy|moist air|humidity/i.test(hazyGreat.detail), `Great/Amazing score should not use hazy copy: ${hazyGreat.score} ${hazyGreat.detail}`);
 }
 
 const clearOpen = scoreEvent(sample({ low: 5, mid: 5, high: 5, vis: 22000, rh: 55, precip: 0 }), 10, 225, 'set');

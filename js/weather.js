@@ -249,7 +249,7 @@ export function ratingFor(score) {
     if (score < 50) return { grade: 'fair', label: 'Fair' };
     if (score < 70) return { grade: 'good', label: 'Good' };
     if (score < 85) return { grade: 'great', label: 'Great' };
-    return { grade: 'epic', label: 'Epic' };
+    return { grade: 'amazing', label: 'Amazing' };
 }
 
 export function horizonStatus(horizonLow) {

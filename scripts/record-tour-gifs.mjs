@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Record the five first-launch tour GIFs from the live UI.
+ * Record the first-launch showcase GIF from the live UI.
  * Usage: node scripts/record-tour-gifs.mjs
  * Optional: BASE_URL=http://127.0.0.1:8765 node scripts/record-tour-gifs.mjs
  */
@@ -14,6 +14,7 @@ import { chromium } from 'playwright';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'assets', 'tour');
 const tmpRoot = join(root, '.tour-gif-frames');
+const dest = join(outDir, 'showcase.gif');
 const mime = {
     '.html': 'text/html; charset=utf-8',
     '.css': 'text/css; charset=utf-8',
@@ -31,9 +32,9 @@ function dateParam(d = new Date()) {
     return `${d.getDate()}-${d.getMonth() + 1}-${d.getFullYear()}`;
 }
 
-function appUrl(extra = '') {
+function appUrl() {
     const base = process.env.BASE_URL || 'http://127.0.0.1:8765';
-    return `${base}/?lat=51.5074&lng=-0.1278&z=13.2&date=${dateParam()}${extra}`;
+    return `${base}/?lat=51.5074&lng=-0.1278&z=13.4&date=${dateParam()}`;
 }
 
 function startServer() {
@@ -64,132 +65,103 @@ function run(cmd, args) {
     });
 }
 
-async function encodeGif(frameDir, dest) {
+async function encodeGif(frameDir) {
     await run('ffmpeg', [
-        '-y', '-loglevel', 'error', '-framerate', '7', '-i', join(frameDir, 'f%03d.png'),
-        '-vf', 'scale=320:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=56:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4',
+        '-y', '-loglevel', 'error', '-framerate', '12', '-i', join(frameDir, 'f%03d.png'),
+        '-vf', 'scale=680:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=96:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3',
         '-loop', '0', dest
     ]);
 }
 
-async function openApp(browser, { tourDone = true } = {}) {
+async function openApp(browser) {
     const context = await browser.newContext({
-        viewport: { width: 1280, height: 800 },
+        viewport: { width: 960, height: 900 },
         locale: 'en-GB',
-        deviceScaleFactor: 1
+        deviceScaleFactor: 1.5
     });
     const page = await context.newPage();
-    if (tourDone) await page.addInitScript(() => localStorage.setItem('ghm-tour-done', '1'));
-    await page.addInitScript(() => sessionStorage.setItem('ghm-share-hint', '1'));
+    await page.addInitScript(() => {
+        localStorage.setItem('ghm-tour-done', '1');
+        localStorage.setItem('ghm-consent-v2', JSON.stringify({ c: 'denied', d: new Date().toISOString() }));
+        sessionStorage.setItem('ghm-share-hint', '1');
+    });
     await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1800);
-    if (await page.locator('#consentDecline').isVisible()) {
+    if (await page.locator('#consentDecline').isVisible().catch(() => false)) {
         await page.click('#consentDecline');
         await page.waitForTimeout(250);
     }
-    await page.waitForFunction(() => document.getElementById('amFrom').textContent.includes(':'), null, { timeout: 15000 });
+    await page.waitForFunction(() => document.getElementById('amFrom').textContent.includes(':'), null, { timeout: 20000 });
+    await page.waitForFunction(() => document.getElementById('weatherScore').textContent !== '–', null, { timeout: 20000 }).catch(() => {});
+    await page.waitForTimeout(1400);
     return { context, page };
 }
 
-async function capture(page, dir, name, frames, action) {
-    mkdirSync(dir, { recursive: true });
-    let i = 0;
-    const shot = async () => {
-        await page.screenshot({ path: join(dir, `f${String(i).padStart(3, '0')}.png`) });
-        i += 1;
-    };
-    await shot();
-    await action(async (ms = 140) => {
-        await page.waitForTimeout(ms);
-        await shot();
-    });
-    while (i < frames) await shot();
-    await encodeGif(dir, join(outDir, name));
-}
-
-async function recordAll() {
+async function recordShowcase() {
     mkdirSync(outDir, { recursive: true });
     rmSync(tmpRoot, { recursive: true, force: true });
+    mkdirSync(tmpRoot, { recursive: true });
     const server = await startServer();
     const browser = await chromium.launch({
         headless: true,
         args: ['--use-gl=angle', '--enable-webgl', '--ignore-gpu-blocklist']
     });
     try {
-        {
-            const { context, page } = await openApp(browser);
-            await capture(page, join(tmpRoot, 'pick-spot'), 'pick-spot.gif', 10, async tick => {
-                await page.mouse.move(640, 360);
-                await page.mouse.down();
-                for (const [x, y] of [[600, 340], [560, 320], [520, 300], [500, 290]]) {
-                    await page.mouse.move(x, y, { steps: 4 });
-                    await tick(120);
-                }
-                await page.mouse.up();
-                await tick(220);
-                await tick(220);
-            });
-            await context.close();
+        const { context, page } = await openApp(browser);
+        let i = 0;
+        const shot = async () => {
+            await page.screenshot({ path: join(tmpRoot, `f${String(i).padStart(3, '0')}.png`) });
+            i += 1;
+        };
+        const hold = async (ms = 700) => {
+            const frames = Math.max(1, Math.round(ms / 83));
+            for (let n = 0; n < frames; n++) {
+                await shot();
+                await page.waitForTimeout(83);
+            }
+        };
+        const clickHold = async (sel, ms = 900) => {
+            await page.click(sel);
+            await hold(ms);
+        };
+
+        await hold(900);
+        await clickHold('#miniAm', 1300);
+        await clickHold('#miniPm', 1300);
+        await page.mouse.click(480, 240);
+        await hold(350);
+        await clickHold('#expandBtn', 1700);
+        await page.locator('#detail').evaluate(node => { node.scrollTop = 0; });
+        await hold(1100);
+        await clickHold('#expandBtn', 700);
+        await clickHold('#cal', 900);
+        const tomorrow = page.locator('#calGrid button:not([disabled])', { hasText: /^24$/ }).first();
+        if (await tomorrow.count()) {
+            await tomorrow.click();
+            await hold(1100);
+        } else {
+            await page.keyboard.press('Escape');
+            await hold(350);
         }
-        {
-            const { context, page } = await openApp(browser);
-            await capture(page, join(tmpRoot, 'search'), 'search.gif', 14, async tick => {
-                await page.click('#searchToggle');
-                await tick(180);
-                await page.fill('#searchInput', 'Westminster');
-                await page.waitForTimeout(1600);
-                await tick(180);
-                await tick(180);
-                const first = page.locator('.result').first();
-                if (await first.count()) {
-                    await first.click();
-                    await tick(280);
-                    await tick(280);
-                }
-            });
-            await context.close();
+        if (!(await page.locator('#calendar').isVisible().catch(() => false))) await page.click('#cal');
+        await page.click('#calToday');
+        await hold(700);
+        await page.keyboard.press('Escape');
+        await hold(350);
+        await page.mouse.move(480, 280);
+        for (let z = 0; z < 10; z++) {
+            await page.mouse.wheel(0, -480);
+            await hold(160);
         }
-        {
-            const { context, page } = await openApp(browser);
-            await page.waitForFunction(() => document.getElementById('weatherScore').textContent !== '–', null, { timeout: 20000 }).catch(() => {});
-            await capture(page, join(tmpRoot, 'golden-hour'), 'golden-hour.gif', 12, async tick => {
-                await page.click('#miniPm');
-                await tick(220);
-                await tick(220);
-                await tick(400);
-                await tick(400);
-            });
-            await context.close();
-        }
-        {
-            const { context, page } = await openApp(browser);
-            await page.waitForFunction(() => document.getElementById('weatherScore').textContent !== '–', null, { timeout: 20000 }).catch(() => {});
-            await capture(page, join(tmpRoot, 'score-calendar'), 'score-calendar.gif', 14, async tick => {
-                await page.click('#expandBtn');
-                await tick(220);
-                await tick(280);
-                await page.click('#expandBtn');
-                await tick(220);
-                await page.click('#cal');
-                await tick(240);
-                await tick(240);
-                await page.keyboard.press('Escape');
-                await tick(180);
-            });
-            await context.close();
-        }
-        {
-            const { context, page } = await openApp(browser);
-            await capture(page, join(tmpRoot, 'menu'), 'menu.gif', 10, async tick => {
-                await page.click('#toolsBtn');
-                await tick(160);
-                await tick(180);
-                await tick(220);
-                await page.keyboard.press('Escape');
-                await tick(160);
-            });
-            await context.close();
-        }
+        await page.waitForTimeout(1800);
+        await hold(400);
+        await clickHold('#miniPm', 2000);
+        await hold(1200);
+        while (i < 12) await shot();
+        await context.close();
+        await encodeGif(tmpRoot);
+        const size = statSync(dest).size;
+        console.log(`Wrote ${dest} (${Math.round(size / 1024)} KB, ${i} frames)`);
     } finally {
         await browser.close();
         if (server) server.close();
@@ -197,7 +169,7 @@ async function recordAll() {
     }
 }
 
-recordAll().catch(err => {
+recordShowcase().catch(err => {
     console.error(err);
     process.exit(1);
 });
