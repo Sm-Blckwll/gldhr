@@ -753,6 +753,10 @@ a.menu-item { text-decoration: none; }
 @media (min-width: 1200px) and (min-height: 500px) {
   .attrib { left: calc(var(--safe-l) + 4px); bottom: calc(var(--safe-b) + 4px); }
 }
+@media (min-width: 900px) and (min-height: 800px) {
+  .dock { max-height: calc(100dvh - var(--safe-t) - var(--safe-b) - var(--gap) - 72px); }
+  .weather-body { padding-bottom: 20px; }
+}
 @media (max-width: 899px) and (min-height: 480px) {
   :root { --gap: 12px; --arc-h: 96px; }
   .search-results { max-height: max(160px, calc(100dvh - var(--dock-h) - 110px - var(--safe-t) - var(--safe-b))); }
