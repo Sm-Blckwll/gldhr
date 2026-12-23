@@ -264,6 +264,37 @@ function compassName(bearing) {
     return CARDINALS[Math.round(bearing / 45) % 8];
 }
 
+const SHORT_DIR = {
+    northern: 'N', 'north-eastern': 'NE', eastern: 'E', 'south-eastern': 'SE',
+    southern: 'S', 'south-western': 'SW', western: 'W', 'north-western': 'NW'
+};
+
+function cloudTeaser(q) {
+    const low = Number.isFinite(q.low) ? q.low : 0;
+    const mid = Number.isFinite(q.mid) ? q.mid : 0;
+    const high = Number.isFinite(q.high) ? q.high : 0;
+    const visKm = Number.isFinite(q.visKm) ? q.visKm : NaN;
+    const precip = Number.isFinite(q.precip) ? q.precip : 0;
+    if (precip >= 0.4) return 'Rain likely';
+    if (precip >= 0.1) return 'Light rain';
+    if (Number.isFinite(visKm) && visKm < 3) return 'Fog or mist';
+    if (low >= 70) return 'Thick low cloud';
+    if (high < 12 && mid < 12 && low < 18) return 'Clear sky';
+    if ((high >= 25 && high <= 75) || (mid >= 15 && mid <= 55)) return 'Broken cloud';
+    if (low >= 40) return 'Low cloud';
+    return 'Broken cloud';
+}
+
+/** One-line British English takeaway for the collapsed score pill. */
+export function skyTeaser(q) {
+    if (!q) return '';
+    const cloud = cloudTeaser(q);
+    const dir = SHORT_DIR[q.horizonDir] || '';
+    if (!q.horizon) return cloud;
+    const horizon = dir ? `${q.horizon} ${dir} horizon` : `${q.horizon} horizon`;
+    return `${cloud}, ${horizon}`;
+}
+
 function sampleHasCore(sample) {
     if (!sample) return false;
     return [sample.low, sample.mid, sample.high, sample.vis, sample.precip, sample.rh]

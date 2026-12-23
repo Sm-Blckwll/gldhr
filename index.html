@@ -62,7 +62,7 @@
       {
         "@type": "Question",
         "name": "How do I find golden hour at my location today or tomorrow?",
-        "acceptedAnswer": { "@type": "Answer", "text": "Tap the location button to centre the map on where you are, or search for or move the map to any place on Earth. The panel at the bottom shows today's morning and evening golden hour, sunrise and sunset times, and the arrows on the map show the sun's direction. Use the next day arrow or the calendar to see tomorrow or any other date." }
+        "acceptedAnswer": { "@type": "Answer", "text": "Tap the location button to centre the map on where you are, or search for or move the map to any place on Earth. The panel at the bottom shows today's morning and evening golden hour, sunrise and sunset times, and the arrows on the map show the sun's direction. Open the calendar to see tomorrow or any other date." }
       },
       {
         "@type": "Question",
@@ -198,7 +198,8 @@
       <div id="tourBody" aria-live="polite" aria-atomic="true">
         <p id="tourCount" class="sr-only"></p>
         <h2 id="tourTitle" class="tour-title"></h2>
-        <p id="tourText" class="tour-text"></p>
+        <img id="tourGif" class="tour-gif" alt="" hidden>
+        <p id="tourText" class="tour-text sr-only"></p>
       </div>
       <div class="tour-foot">
         <div id="tourDots" class="tour-dots" aria-hidden="true"></div>
@@ -323,34 +324,30 @@
       </div>
 
       <div class="dock-row">
-        <div class="datebar" role="group" aria-label="Choose day">
-          <button id="prev-day" class="step" type="button" aria-label="Previous day" title="Previous day">
-            <svg class="ic" aria-hidden="true"><use href="#i-chev-l" /></svg>
-          </button>
-          <div class="datepill">
-            <button id="cal" class="datepill-btn" type="button" aria-label="Choose date" title="Choose date" aria-haspopup="dialog" aria-expanded="false" aria-controls="calendar">
-              <svg class="ic ic-sm" aria-hidden="true"><use href="#i-cal" /></svg>
-              <span id="dateLabel">&nbsp;</span>
-            </button>
-          </div>
-          <button id="next-day" class="step" type="button" aria-label="Next day" title="Next day">
-            <svg class="ic" aria-hidden="true"><use href="#i-chev-r" /></svg>
-          </button>
-        </div>
-        <button id="expandBtn" class="expand" type="button" aria-expanded="false" aria-controls="detail" aria-label="Expand details" title="Expand details">
-          <svg class="score-ring" viewBox="0 0 46 46" aria-hidden="true" focusable="false">
-            <defs>
-              <linearGradient id="scoreRingGrad" x1="8" y1="38" x2="38" y2="8" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#f5a00b" />
-                <stop offset="100%" stop-color="#ffd46b" />
-              </linearGradient>
-            </defs>
-            <circle class="score-ring-track" cx="23" cy="23" r="18.6" />
-            <circle class="score-ring-arc" cx="23" cy="23" r="18.6" transform="rotate(-90 23 23)" />
-          </svg>
-          <span id="weatherScore" class="score-ring-num is-fallback">–</span>
+        <button id="expandBtn" class="expand scorepill" type="button" aria-expanded="false" aria-controls="detail" aria-label="Expand details" title="Expand details">
+          <span class="scorepill-ring">
+            <svg class="score-ring" viewBox="0 0 46 46" aria-hidden="true" focusable="false">
+              <defs>
+                <linearGradient id="scoreRingGrad" x1="8" y1="38" x2="38" y2="8" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#f5a00b" />
+                  <stop offset="100%" stop-color="#ffd46b" />
+                </linearGradient>
+              </defs>
+              <circle class="score-ring-track" cx="23" cy="23" r="18.6" />
+              <circle class="score-ring-arc" cx="23" cy="23" r="18.6" transform="rotate(-90 23 23)" />
+            </svg>
+            <span id="weatherScore" class="score-ring-num is-fallback">–</span>
+          </span>
+          <span class="scorepill-txt">
+            <span id="scoreRating" class="scorepill-rating">Scoring sky</span>
+            <span id="scoreTeaser" class="scorepill-teaser">Checking sunrise and sunset</span>
+          </span>
           <svg class="ic expand-chevron" aria-hidden="true"><use href="#i-chev-u" /></svg>
         </button>
+        <button id="cal" class="cal-fab" type="button" aria-label="Choose date" title="Choose date" aria-haspopup="dialog" aria-expanded="false" aria-controls="calendar">
+          <svg class="ic" aria-hidden="true"><use href="#i-cal" /></svg>
+        </button>
+        <span id="dateLabel" hidden></span>
       </div>
     </section>
 
@@ -397,7 +394,7 @@
         <h3>When is golden hour?</h3>
         <p class="sp-text">Golden hour is when the sun is between the horizon and 6 degrees above it. Morning golden hour runs from sunrise until the sun reaches 6 degrees, and evening golden hour runs from 6 degrees down to sunset, in the local time of the place on the map. Near the equator that window is short. In winter at high latitude it can last well over an hour, and on some days the sun never climbs above 6 degrees, so the light stays low and golden all day.</p>
         <h3>How do I find golden hour at my location today or tomorrow?</h3>
-        <p class="sp-text">Tap the location button to centre the map on where you are, or search for or move the map to any place on Earth. The panel at the bottom shows today's morning and evening golden hour, sunrise and sunset times, and the arrows on the map show the sun's direction. Use the next day arrow or the calendar to see tomorrow or any other date.</p>
+        <p class="sp-text">Tap the location button to centre the map on where you are, or search for or move the map to any place on Earth. The panel at the bottom shows today's morning and evening golden hour, sunrise and sunset times, and the arrows on the map show the sun's direction. Open the calendar to see tomorrow or any other date.</p>
         <h3>What is the difference between morning and evening golden hour?</h3>
         <p class="sp-text">The light is similar, but it comes from opposite sides: in the morning from the sunrise side of the sky and in the evening from the sunset side. Which one suits a shot depends on the direction you want the light to come from, so check the sunrise and sunset arrows on the map before you go.</p>
         <h3>Why does golden hour change by place and season?</h3>
