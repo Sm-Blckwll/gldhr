@@ -752,7 +752,6 @@ function bldRaster() {
 
 function previewShow() {
     const on = !!preview && !!previewWindow(preview.kind);
-    el('sunArrows').classList.toggle('is-preview', on);
     placePreviewDot();
     previewCard('rise', on && preview.kind === 'rise');
     previewCard('set', on && preview.kind === 'set');
@@ -1855,8 +1854,13 @@ let rayKind = null;
 let pinKind = null;
 let raySource = null;
 
+function overlayOrigin() {
+    const p = map.latLngToContainerPoint(map.getCenter());
+    return { x: p.x, y: p.y };
+}
 function rayTransform(size, angle) {
-    return `translate(${size.x / 2} ${size.y / 2}) rotate(${angle.toFixed(2)})`;
+    const o = overlayOrigin();
+    return `translate(${o.x} ${o.y}) rotate(${angle.toFixed(2)})`;
 }
 function buildRays(size) {
     raysEl.textContent = '';
@@ -1883,10 +1887,16 @@ function buildRays(size) {
 function updateRayAngle() {
     const kind = rayKind || pinKind;
     if (!kind || rayBearings[kind] === null) return;
+    const angle = screenAngle(map.getCenter(), rayBearings[kind]);
+    rayAngles[kind] = angle;
     const node = raysEl.querySelector('.sun-ray--' + kind);
-    if (!node) return;
-    rayAngles[kind] = screenAngle(map.getCenter(), rayBearings[kind]);
-    node.setAttribute('transform', rayTransform(map.getSize(), rayAngles[kind]));
+    if (node) node.setAttribute('transform', rayTransform(map.getSize(), angle));
+    const chevron = arrowsEl.querySelector('.sun-chevron--' + kind);
+    if (chevron) {
+        chevron.setAttribute('transform', `rotate(${angle.toFixed(2)})`);
+        chevron.dataset.angle = angle.toFixed(1);
+        chevron.dataset.bearing = Number(rayBearings[kind]).toFixed(1);
+    }
 }
 function showRay() {
     raysEl.setAttribute('data-on', rayKind || pinKind || '');
@@ -1984,23 +1994,30 @@ document.addEventListener('contextmenu', e => {
     const touch = e.pointerType ? e.pointerType === 'touch' : lastPointerType === 'touch';
     if (touch && t.closest('#map, .sun-arrows, .sun-rays, #dock, #tools')) e.preventDefault();
 });
-
-function geoDestination(lat, lng, bearingDeg, distanceKm) {
-    const R = 6378.1;
-    const brng = bearingDeg * (Math.PI / 180);
-    const lat1 = lat * (Math.PI / 180);
-    const lng1 = lng * (Math.PI / 180);
-    const d = distanceKm / R;
-    const lat2 = Math.asin(Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(brng));
-    const lng2 = lng1 + Math.atan2(Math.sin(brng) * Math.sin(d) * Math.cos(lat1), Math.cos(d) - Math.sin(lat1) * Math.sin(lat2));
-    return L.latLng(lat2 * (180 / Math.PI), lng2 * (180 / Math.PI));
+function gestureOnMap(e) {
+    const t = e.target;
+    return !!(t && t.closest && t.closest('#map, #globe'));
 }
+function preventUiPinch(e) {
+    if (gestureOnMap(e)) return;
+    e.preventDefault();
+}
+['gesturestart', 'gesturechange', 'gestureend'].forEach(type => {
+    document.addEventListener(type, preventUiPinch, { passive: false });
+});
+document.addEventListener('touchmove', e => {
+    if (!e.touches || e.touches.length < 2) return;
+    const onMap = Array.from(e.touches).every(touch => {
+        const node = document.elementFromPoint(touch.clientX, touch.clientY);
+        return node && node.closest && node.closest('#map, #globe');
+    });
+    if (!onMap) e.preventDefault();
+}, { passive: false });
 
 function screenAngle(center, bearing) {
-    const end = geoDestination(center.lat, center.lng, bearing, 1);
-    const p0 = map.project(center);
-    const p1 = map.project(end);
-    return Math.atan2(p1.y - p0.y, p1.x - p0.x) * (180 / Math.PI);
+    // North-up Leaflet view: compass bearing maps directly onto screen angle.
+    // Sampling a short geodesic collapses to a few pixels at low zoom and skews the arrow.
+    return bearing - 90;
 }
 
 function svgEl(name, attrs) {
@@ -2010,13 +2027,16 @@ function svgEl(name, attrs) {
 }
 
 function buildChevron(kind, angle, bearing, tip) {
-    const half = 55 * Math.PI / 180;
-    const back = tip - 9.5 * Math.cos(half);
-    const side = 9.5 * Math.sin(half);
-    const d = `M${back.toFixed(2)} ${(-side).toFixed(2)}L${tip} 0L${back.toFixed(2)} ${side.toFixed(2)}`;
+    const half = 32 * Math.PI / 180;
+    const arm = 12;
+    const back = tip - arm * Math.cos(half);
+    const side = arm * Math.sin(half);
+    const shaftFrom = Math.max(16, tip - 26);
+    const d = `M${shaftFrom.toFixed(2)} 0L${(back - 1).toFixed(2)} 0M${back.toFixed(2)} ${(-side).toFixed(2)}L${tip} 0L${back.toFixed(2)} ${side.toFixed(2)}`;
     const g = svgEl('g', { class: 'sun-chevron sun-chevron--' + kind, transform: `rotate(${angle.toFixed(2)})` });
     g.dataset.bearing = bearing.toFixed(1);
     g.dataset.angle = angle.toFixed(1);
+    g.dataset.kind = kind;
     g.appendChild(svgEl('path', { class: 'sun-chevron-ink', d }));
     const hit = svgEl('circle', { class: 'sun-chevron-hit', cx: tip - 3, cy: 0, r: 18 });
     hit.dataset.kind = kind;
@@ -2036,6 +2056,7 @@ function renderSunArrows(center) {
     defs.appendChild(shadow);
     arrowsEl.appendChild(defs);
     const tip = Math.max(91, Math.min(200, Math.min(size.x, size.y) * 0.17));
+    const origin = overlayOrigin();
     ['set', 'rise'].forEach(kind => {
         const time = arrowTimes[kind];
         if (!time) return;
@@ -2043,7 +2064,7 @@ function renderSunArrows(center) {
         const angle = screenAngle(center, bearing);
         rayAngles[kind] = angle;
         rayBearings[kind] = bearing;
-        const holder = svgEl('g', { transform: `translate(${size.x / 2} ${size.y / 2})`, filter: 'url(#sunArrowShadow)' });
+        const holder = svgEl('g', { transform: `translate(${origin.x} ${origin.y})`, filter: 'url(#sunArrowShadow)' });
         holder.appendChild(buildChevron(kind, angle, bearing, tip));
         arrowsEl.appendChild(holder);
     });
@@ -2054,7 +2075,17 @@ function renderSunArrows(center) {
 function drawSunArrows(center) {
     const { times } = getSunTimes(center.lat, center.lng);
     const valid = t => (t && !isNaN(new Date(t).getTime())) ? new Date(t) : null;
-    arrowTimes = { rise: valid(times.sunrise), set: valid(times.sunset) };
+    const samePlace = sunInfo && sunInfo.state === 'normal'
+        && Math.abs(sunInfo.lat - center.lat) < 1e-6
+        && Math.abs(sunInfo.lng - center.lng) < 1e-6;
+    if (samePlace && sunInfo.terrain && sunInfo.terrain.available) {
+        arrowTimes = {
+            rise: valid(sunInfo.terrain.localSunrise) || valid(sunInfo.astroSunrise) || valid(times.sunrise),
+            set: valid(sunInfo.terrain.localSunset) || valid(sunInfo.astroSunset) || valid(times.sunset)
+        };
+    } else {
+        arrowTimes = { rise: valid(times.sunrise), set: valid(times.sunset) };
+    }
     renderSunArrows(center);
 }
 
@@ -3103,6 +3134,14 @@ function showLiveBeam(bearing) {
     }
     holder.setAttribute('transform', rayTransform(size, angle));
     raysEl.setAttribute('data-on', 'live');
+    if (pinKind) {
+        const chevron = arrowsEl.querySelector('.sun-chevron--' + pinKind);
+        if (chevron) {
+            chevron.setAttribute('transform', `rotate(${angle.toFixed(2)})`);
+            chevron.dataset.angle = angle.toFixed(1);
+            chevron.dataset.bearing = Number(bearing).toFixed(1);
+        }
+    }
 }
 
 let skySeq = 0;
