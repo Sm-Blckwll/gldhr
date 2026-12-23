@@ -152,9 +152,12 @@ assert(/clear sky/i.test(clearOpen.detail), `clear sky copy: ${clearOpen.detail}
 assert(/open south-western horizon/i.test(clearOpen.detail), `clear sky names the open horizon: ${clearOpen.detail}`);
 
 const blockedLow = scoreEvent(sample({ low: 55, mid: 10, high: 10, vis: 7000, rh: 92, precip: 0 }), 80, 135, 'rise');
-assert(/blocked south-eastern horizon/i.test(blockedLow.detail), `blocked copy names the horizon: ${blockedLow.detail}`);
+assertEqual(blockedLow.horizon, 'blocked', '80% horizon chip stays blocked');
+assert(/heavy cloud on the south-eastern horizon/i.test(blockedLow.detail), `distant blocked copy names heavy cloud: ${blockedLow.detail}`);
 assert(/low cloud/i.test(blockedLow.detail), `blocked copy mentions low cloud: ${blockedLow.detail}`);
+assert(!/blocked [a-z-]+ horizon/i.test(blockedLow.detail), `distant cloud must not be called a blocked horizon: ${blockedLow.detail}`);
 assert(!/\bopen\b/i.test(blockedLow.detail), 'blocked copy does not say open');
+assertEqual(skyTeaser(blockedLow), 'Low cloud, cloudy SE horizon', `blocked pill uses cloudy wording: ${skyTeaser(blockedLow)}`);
 
 const canvasOpen = scoreEvent(sample({ low: 10, mid: 20, high: 45, vis: 20000, rh: 55, precip: 0 }), 10, 270, 'set');
 assert(/high cloud/i.test(canvasOpen.detail), `canvas copy mentions high cloud: ${canvasOpen.detail}`);
@@ -192,8 +195,11 @@ for (const low of lows) {
                         assert(/patchy/i.test(q.detail), `patchy horizon should be named: ${q.detail}`);
                     }
                     if (q.horizon === 'blocked' && q.precip < 0.1 && !(Number.isFinite(vis) && vis < 3000)) {
-                        assert(/blocked/i.test(q.detail), `blocked horizon should be named: ${q.detail}`);
+                        assert(/heavy cloud|cloudy|low cloud/i.test(q.detail), `distant blocked cloud should be named: ${q.detail}`);
                     }
+                    assert(!/blocked [a-z-]+ horizon/i.test(q.detail), `copy must not call distant cloud a blocked horizon: ${q.detail}`);
+                    assert(!/over heavy cloud|on heavy cloud|hide a (blocked|patchy|open|heavy)/i.test(q.detail), `copy has no awkward horizon phrasing: ${q.detail}`);
+                    assert(!/\bblocked\b/i.test(skyTeaser(q)), `pill teaser must not say blocked for distant cloud: ${skyTeaser(q)}`);
                     assert(q.detail.split(/[.!?]/).filter(Boolean).length <= 2, `explanation stays compact: ${q.detail}`);
                     assert(!/%/.test(q.detail), `explanation has no percentages: ${q.detail}`);
                     if (Number.isFinite(vis) && vis < 3000 && low < 70 && precip < 0.1) {
@@ -471,6 +477,133 @@ console.log('gentle hills use higher-ground copy; steep ridges keep ridge wordin
     assert(/A steep western ridge blocks direct golden-hour sun/i.test(blockedValley.detail), `blocked valley keeps steep ridge copy: ${blockedValley.detail}`);
     assertEqual(skyTeaser(blockedValley), 'Behind the western ridge', 'blocked pill keeps ridge wording');
     assert(/steep western ridge/i.test(peakSteep.detail), `horizonMax 6° is treated as a steep ridge: ${peakSteep.detail}`);
+}
+
+console.log('distant blocked cloud is never called a blocked horizon');
+{
+    const seaBlocked = scoreEvent(sample({ low: 8, mid: 22, high: 40, vis: 18000, rh: 62 }), 88, 230, 'set');
+    assertEqual(seaBlocked.horizon, 'blocked', 'sea horizon status stays blocked');
+    assert(/heavy cloud on the south-western horizon/i.test(seaBlocked.detail), `Hartland-style blocked copy names distant cloud: ${seaBlocked.detail}`);
+    assert(!/blocked/i.test(seaBlocked.detail), `sea copy must not say blocked: ${seaBlocked.detail}`);
+    assertEqual(skyTeaser(seaBlocked), 'Broken cloud, cloudy SW horizon', `sea pill maps blocked to cloudy: ${skyTeaser(seaBlocked)}`);
+    assertEqual(skyTeaser(scoreEvent(sample(), 10, 225, 'set')), 'Broken cloud, open SW horizon', 'open pill stays open');
+    assertEqual(skyTeaser(scoreEvent(sample(), 40, 225, 'set')), 'Broken cloud, patchy SW horizon', 'patchy pill stays patchy');
+    assert(!/over heavy cloud|on heavy cloud|with a cloud-banked/i.test(seaBlocked.detail), 'blocked templates avoid stacked prepositions');
+}
+
+console.log('thick low cloud does not contradict a clear or patchy distant horizon');
+{
+    const thickOpen = scoreEvent(sample({ low: 82, mid: 10, high: 12, vis: 16000, rh: 70, precip: 0 }), 12, 230, 'set');
+    const thickPatchy = scoreEvent(sample({ low: 78, mid: 10, high: 12, vis: 16000, rh: 70, precip: 0 }), 42, 230, 'set');
+    const thickBlocked = scoreEvent(sample({ low: 85, mid: 10, high: 12, vis: 16000, rh: 70, precip: 0 }), 80, 230, 'set');
+    const thickFogOpen = scoreEvent(sample({ low: 80, mid: 10, high: 12, vis: 1800, rh: 90, precip: 0 }), 10, 230, 'set');
+    const thickFogBlocked = scoreEvent(sample({ low: 80, mid: 10, high: 12, vis: 1800, rh: 90, precip: 0 }), 85, 230, 'set');
+    assert(/Thick low cloud is likely to hide the sun, even with an open south-western horizon/i.test(thickOpen.detail), `thick + open copy: ${thickOpen.detail}`);
+    assert(!/and an open .* horizon are likely/i.test(thickOpen.detail), 'thick + open must not claim the open horizon hides the sun');
+    assert(/Thick low cloud is likely to hide the sun, even with a patchy south-western horizon/i.test(thickPatchy.detail), `thick + patchy copy: ${thickPatchy.detail}`);
+    assert(/Thick low cloud and heavy cloud on the south-western horizon are likely to hide the sun/i.test(thickBlocked.detail), `thick + blocked copy: ${thickBlocked.detail}`);
+    assert(/fog or mist/i.test(thickFogOpen.detail) && /thick low cloud/i.test(thickFogOpen.detail), `fog + thick low mentions both: ${thickFogOpen.detail}`);
+    assert(/hide the sun/i.test(thickFogOpen.detail), 'fog + thick low hides the sun');
+    assert(/open south-western horizon/i.test(thickFogOpen.detail), `fog + thick + open still names the open horizon: ${thickFogOpen.detail}`);
+    assert(/fog or mist/i.test(thickFogBlocked.detail) && /heavy cloud on the south-western horizon/i.test(thickFogBlocked.detail), `fog + thick + blocked copy: ${thickFogBlocked.detail}`);
+    assert(!/%/.test(thickOpen.detail + thickPatchy.detail + thickBlocked.detail + thickFogOpen.detail), 'thick-cloud copy has no percentages');
+}
+
+console.log('fog and mist hide the sun rather than a distant horizon');
+{
+    const fogOpen = scoreEvent(sample({ low: 10, vis: 2000 }), 10, 230, 'set');
+    const fogPatchy = scoreEvent(sample({ low: 12, vis: 1800 }), 40, 230, 'set');
+    const fogBlocked = scoreEvent(sample({ low: 12, vis: 1800 }), 80, 230, 'set');
+    assert(/Fog or mist is likely to hide the sun/i.test(fogOpen.detail), `fog + open hides the sun: ${fogOpen.detail}`);
+    assert(/Fog or mist is likely to hide the sun/i.test(fogPatchy.detail), `fog + patchy hides the sun: ${fogPatchy.detail}`);
+    assert(/Fog or mist is likely to hide the sun/i.test(fogBlocked.detail), `fog + blocked hides the sun: ${fogBlocked.detail}`);
+    assert(!/hide a (blocked|patchy|open|heavy)/i.test(fogOpen.detail + fogPatchy.detail + fogBlocked.detail), 'fog never hides a horizon phrase');
+    assert(/heavy cloud on the south-western horizon/i.test(fogBlocked.detail), `fog + blocked still names distant cloud: ${fogBlocked.detail}`);
+}
+
+console.log('terrain-blocked indirect colour is gated on visible high or mid cloud');
+{
+    const ridge = { available: true, blocked: true, shortened: false, horizonAngle: 18, minutes: 0, astroMinutes: 61 };
+    const canvasClear = scoreEvent(sample({ low: 8, mid: 18, high: 48, vis: 22000, rh: 52, precip: 0 }), 8, 232, 'set', ridge);
+    const thickLow = scoreEvent(sample({ low: 80, mid: 18, high: 48, vis: 22000, rh: 52, precip: 0 }), 8, 232, 'set', ridge);
+    const rainy = scoreEvent(sample({ low: 8, mid: 18, high: 48, vis: 22000, rh: 52, precip: 0.6 }), 8, 232, 'set', ridge);
+    const foggy = scoreEvent(sample({ low: 8, mid: 18, high: 48, vis: 1800, rh: 90, precip: 0 }), 8, 232, 'set', ridge);
+    const noCanvas = scoreEvent(sample({ low: 8, mid: 5, high: 5, vis: 22000, rh: 52, precip: 0 }), 8, 232, 'set', ridge);
+    assert(/High cloud may still catch a little indirect colour/i.test(canvasClear.detail), `visible canvas can mention indirect colour: ${canvasClear.detail}`);
+    assert(!/indirect colour/i.test(thickLow.detail), `thick low cloud must not promise indirect colour: ${thickLow.detail}`);
+    assert(!/indirect colour/i.test(rainy.detail), `rain must not promise indirect colour: ${rainy.detail}`);
+    assert(!/indirect colour/i.test(foggy.detail), `fog must not promise indirect colour: ${foggy.detail}`);
+    assert(!/indirect colour/i.test(noCanvas.detail), `no high/mid canvas must not promise indirect colour: ${noCanvas.detail}`);
+    assert(/A steep western ridge blocks direct golden-hour sun/i.test(thickLow.detail), 'blocked ridge wording stays intact');
+}
+
+console.log('collapsed pill prefers low cloud over broken high cloud');
+{
+    const lowAndHigh = scoreEvent(sample({ low: 60, mid: 10, high: 30, vis: 18000, rh: 60, precip: 0 }), 10, 270, 'set');
+    const thick = scoreEvent(sample({ low: 75, mid: 10, high: 30, vis: 18000, rh: 60, precip: 0 }), 10, 270, 'set');
+    const fog = scoreEvent(sample({ low: 60, mid: 10, high: 30, vis: 1800, rh: 90, precip: 0 }), 10, 270, 'set');
+    const rain = scoreEvent(sample({ low: 60, mid: 10, high: 30, vis: 18000, rh: 60, precip: 0.5 }), 10, 270, 'set');
+    const lightRain = scoreEvent(sample({ low: 60, mid: 10, high: 30, vis: 18000, rh: 60, precip: 0.2 }), 10, 270, 'set');
+    const brokenOnly = scoreEvent(sample({ low: 20, mid: 10, high: 40, vis: 18000, rh: 60, precip: 0 }), 10, 270, 'set');
+    assertEqual(skyTeaser(lowAndHigh), 'Low cloud, open W horizon', `60% low + 30% high pill: ${skyTeaser(lowAndHigh)}`);
+    assertEqual(skyTeaser(thick), 'Thick low cloud, open W horizon', `thick low still wins: ${skyTeaser(thick)}`);
+    assertEqual(skyTeaser(fog), 'Fog or mist, open W horizon', `fog still wins over low cloud: ${skyTeaser(fog)}`);
+    assertEqual(skyTeaser(rain), 'Rain likely, open W horizon', `rain still wins: ${skyTeaser(rain)}`);
+    assertEqual(skyTeaser(lightRain), 'Light rain, open W horizon', `light rain still wins: ${skyTeaser(lightRain)}`);
+    assertEqual(skyTeaser(brokenOnly), 'Broken cloud, open W horizon', `broken high cloud remains when low is light: ${skyTeaser(brokenOnly)}`);
+}
+
+console.log('wording matrix stays grammatical across low, horizon, visibility, rain, and terrain');
+{
+    const lows = [5, 25, 40, 55, 70, 90];
+    const horizons = [NaN, 10, 40, 80];
+    const vises = [1800, 7000, 20000];
+    const precips = [0, 0.2, 0.8];
+    const terrains = [
+        null,
+        { available: true, blocked: false, shortened: true, horizonAngle: 3.4, horizonMax: 3.4, minutes: 28, astroMinutes: 62 },
+        { available: true, blocked: false, shortened: true, horizonAngle: 6.2, horizonMax: 6.4, minutes: 22, astroMinutes: 62 },
+        { available: true, blocked: true, shortened: false, horizonAngle: 18, minutes: 0, astroMinutes: 61 }
+    ];
+    const awkward = /blocked [a-z-]+ horizon|over heavy cloud|on heavy cloud|with a cloud-banked|hide a (blocked|patchy|open|heavy)|and an open [a-z-]+ horizon are likely|and a patchy [a-z-]+ horizon are likely|Heavy low cloud and heavy cloud|%/i;
+    for (const low of lows) {
+        for (const horizon of horizons) {
+            for (const vis of vises) {
+                for (const precip of precips) {
+                    for (const terrain of terrains) {
+                        const q = scoreEvent(sample({ low, vis, precip, high: precip ? 8 : 48, mid: precip ? 8 : 22, rh: vis < 3000 ? 92 : 60 }), horizon, 230, 'set', terrain);
+                        if (!q) continue;
+                        const teaser = skyTeaser(q);
+                        assert(!awkward.test(q.detail), `matrix detail stays grammatical: ${q.detail}`);
+                        assert(!awkward.test(teaser), `matrix teaser stays grammatical: ${teaser}`);
+                        assert(!/\bblocked\b/i.test(teaser), `matrix teaser never says blocked: ${teaser}`);
+                        if (q.horizon === 'blocked' && !(terrain && (terrain.blocked || terrain.shortened))) {
+                            assert(!/\bblocked\b/i.test(q.detail), `distant blocked copy never says blocked: ${q.detail}`);
+                            assert(/cloudy SW horizon/i.test(teaser), `distant blocked pill says cloudy: ${teaser}`);
+                        }
+                        if (low >= 70 && (q.horizon === 'open' || q.horizon === 'patchy') && precip < 0.1 && !(terrain && terrain.blocked)) {
+                            assert(!/and an open .* horizon are likely|and a patchy .* horizon are likely/i.test(q.detail), `thick low does not blame an open/patchy horizon: ${q.detail}`);
+                            assert(/thick low cloud/i.test(q.detail), `thick low is named: ${q.detail}`);
+                        }
+                        if (vis < 3000 && precip < 0.1 && !(terrain && terrain.blocked)) {
+                            assert(/hide the sun/i.test(q.detail), `fog copy hides the sun: ${q.detail}`);
+                            assert(!/hide a /i.test(q.detail), `fog copy does not hide a horizon: ${q.detail}`);
+                        }
+                        if (terrain && terrain.blocked && (low >= 65 || precip >= 0.4 || vis < 3000)) {
+                            assert(!/indirect colour/i.test(q.detail), `blocked ridge with poor canvas stays quiet: ${q.detail}`);
+                        }
+                        if (terrain && terrain.shortened && terrain.horizonAngle < 5) {
+                            assert(/Higher ground to the south-west/i.test(q.detail), `gentle terrain wording stays: ${q.detail}`);
+                            assert(!/steep|ridge/i.test(q.detail), `gentle terrain must not say steep or ridge: ${q.detail}`);
+                        }
+                        if (terrain && terrain.shortened && terrain.horizonAngle >= 5) {
+                            assert(/A steep western ridge/i.test(q.detail), `steep terrain wording stays: ${q.detail}`);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

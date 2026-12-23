@@ -1801,8 +1801,6 @@ function drawArc() {
         `<path class="arc-base" d="${arcPath(0, 1)}"/>` +
         `<g mask="url(#arcAbove)"><g filter="url(#arcBlur)">${am ? `<path class="arc-glow" d="${am}"/>` : ''}${pm ? `<path class="arc-glow" d="${pm}"/>` : ''}</g></g>` +
         `${am ? `<path class="arc-gold arc-gold-am" d="${am}"/>` : ''}${pm ? `<path class="arc-gold arc-gold-pm" d="${pm}"/>` : ''}` +
-        `${amBlocked ? `<text class="arc-block" x="28" y="148">Behind ridge</text>` : ''}` +
-        `${pmBlocked ? `<text class="arc-block" x="284" y="148" text-anchor="end">Behind ridge</text>` : ''}` +
         '<g id="arcNow" style="display:none"><circle class="arc-now-halo" r="18"/><circle class="arc-now-dot" r="6.5"/></g>' +
         '<g id="arcPv" style="display:none"><circle class="arc-now-halo" r="18"/><circle class="arc-pv-dot" r="7"/></g>';
     arcNow = arcEl.querySelector('#arcNow');
