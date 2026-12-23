@@ -1169,17 +1169,6 @@ document.addEventListener('keydown', e => {
 el('tipsBtn').addEventListener('click', () => { clearTimeout(tourTimer); setTimeout(startTour, 80); });
 
 if ('serviceWorker' in navigator) {
-    const hadController = !!navigator.serviceWorker.controller;
-    let refreshing = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!hadController || refreshing) return;
-        try {
-            if (sessionStorage.getItem('ghm-sw-reload') === '1') return;
-            sessionStorage.setItem('ghm-sw-reload', '1');
-        } catch (e) { }
-        refreshing = true;
-        window.location.reload();
-    });
     navigator.serviceWorker.register('/service-worker.js')
         .then(registration => {
             console.log('Service Worker registered with scope:', registration.scope);
