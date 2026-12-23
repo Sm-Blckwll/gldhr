@@ -406,5 +406,23 @@ console.log('terrain occlusion adjusts Golden Light scores without percentages')
     assert(!/%/.test(blocked.detail) && !/%/.test(shortened.detail), 'terrain scoring copy has no percentages');
 }
 
+console.log('ridge copy never claims an open horizon in the same breath');
+{
+    const delayed = scoreEvent(sample({ low: 82, mid: 12, high: 18, vis: 14000, rh: 72, precip: 0 }), 12, 135, 'rise', {
+        available: true, blocked: false, shortened: true, horizonAngle: 4.6, minutes: 18, astroMinutes: 51
+    });
+    const cut = scoreEvent(sample({ low: 78, mid: 10, high: 16, vis: 15000, rh: 68, precip: 0 }), 8, 236, 'set', {
+        available: true, blocked: false, shortened: true, horizonAngle: 5.1, minutes: 2, astroMinutes: 50
+    });
+    assert(/ridge/i.test(delayed.detail), `delayed morning names the ridge: ${delayed.detail}`);
+    assert(/ridge/i.test(cut.detail), `cut-short evening names the ridge: ${cut.detail}`);
+    assert(!/open [a-z-]+ horizon/i.test(delayed.detail), `delayed ridge copy must not say open horizon: ${delayed.detail}`);
+    assert(!/open [a-z-]+ horizon/i.test(cut.detail), `short evening copy must not say open horizon: ${cut.detail}`);
+    assert(/sky|cloud/i.test(delayed.detail), `delayed copy talks about sky or cloud: ${delayed.detail}`);
+    assert(/sky|cloud/i.test(cut.detail), `short evening copy talks about sky or cloud: ${cut.detail}`);
+    assert(!/%/.test(delayed.detail) && !/%/.test(cut.detail), 'ridge and cloud copy has no percentages');
+    assert(['Poor', 'Fair', 'Good', 'Great', 'Amazing'].includes(delayed.label), 'rating words stay in the five-word set');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);
