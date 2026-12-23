@@ -1,4 +1,4 @@
-const CACHE = "pwabuilder-GHM-v4.3.8";
+const CACHE = "pwabuilder-GHM-v4.3.9";
 const ASSET_CACHE = CACHE + "-assets";
 const TILE_CACHE = CACHE + "-tiles";
 const TILE_MAX = 1500;
@@ -27,7 +27,12 @@ const PRECACHE_OWN = [
   "/favicon-32x32.png",
   "/android-icon-192x192.png",
   "/icon-512x512.png",
-  "/privacy.html"
+  "/privacy.html",
+  "/assets/tour/pick-spot.gif",
+  "/assets/tour/search.gif",
+  "/assets/tour/golden-hour.gif",
+  "/assets/tour/score-calendar.gif",
+  "/assets/tour/menu.gif"
 ];
 
 const PRECACHE_FONTS = [

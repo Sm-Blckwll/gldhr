@@ -225,13 +225,14 @@ const BUILDINGS = {
     RETRY_MS: 30000,
     DEFAULT_M: 8,
     MAX_M: 120,
-    RES: 0.5,
+    RES: 1,
     EXAGGERATION: 1,
-    CAST_M: 800,
-    CAST_STEPS: 40,
-    SHADE: 0.7,
-    PENUMBRA_DEG: 0.6,
-    FADE_MS: 600
+    CAST_M: 1400,
+    CAST_STEPS: 96,
+    SHADE: 0.72,
+    PENUMBRA_DEG: 1.1,
+    FADE_MS: 600,
+    BIAS_M: 1.2
 };
 map.createPane('terrain');
 const terrainPane = map.getPane('terrain');
@@ -278,7 +279,7 @@ uniform vec3 uSun;                   // east, north, up
 uniform float uMax, uEx, uGain, uLGain, uLFull, uLNone, uWater, uShore, uCastPx, uCastM, uCastShade, uPen, uDusk;
 uniform vec4 uShade, uLight;         // rgb + strength
 uniform vec2 uBSize;                 // building raster size in screen pixels (the canvas)
-uniform float uBld, uBMax, uBCast, uBShade, uBPen, uTerr;   // building fade, height at full red (already over uEx), reach (m), strength, soft edge; terrain weight
+uniform float uBld, uBMax, uBCast, uBShade, uBPen, uTerr, uBBias;   // building fade, height at full red (already over uEx), reach (m), strength, soft edge; terrain weight; shadow bias (m)
 const int STEPS = ${LIGHT.CAST_STEPS};
 const int BSTEPS = ${BUILDINGS.CAST_STEPS};
 float elev(vec2 p, out float v) {
@@ -304,19 +305,24 @@ float mpx = uMPx / cosh(t);
 float hz = length(uSun.xy);
 vec2 d = hz > 0.001 ? vec2(uSun.x, -uSun.y) / hz : vec2(0.0);
 float tanA = hz > 0.001 ? uSun.z / hz / uEx : 0.0;
-// building shadows: an even march over a short reach; only samples on a building count, standing on the terrain under it (water too)
+// building shadows: march toward the sun; roofs stay lit, streets take the cast shadow
 float bs = 0.0;
 if (uBld > 0.0 && hz > 0.001) {
-    float eb = e0 + bld(p), reach = uBCast / mpx;
+    float bh = bld(p);
+    float eb = e0 + bh, reachM = uBCast;
+    if (tanA > 0.012) reachM = min(uBCast, (uBMax + 8.0) / tanA);
+    float reach = reachM / mpx;
     for (int i = 1; i <= BSTEPS; i++) {
-        float dist = float(i) / float(BSTEPS) * reach;
-        float ray = eb + dist * mpx * tanA;
+        float s = float(i) / float(BSTEPS);
+        float distM = s * s * reachM;
+        float dist = distM / mpx;
+        float ray = eb + distM * tanA;
         if (ray > uMax + uBMax) break;
         vec2 q = p + d * dist;
         float b = bld(q);
-        if (b > 0.05) {
+        if (b > 0.45) {
             float rise = elev(q) + b - ray;
-            if (rise > 0.0) bs = max(bs, rise * uEx / (dist * mpx) / uBPen);
+            if (rise > uBBias) bs = max(bs, (rise - uBBias) * uEx / distM / uBPen);
             if (bs >= 1.0) break;
         }
     }
@@ -585,6 +591,7 @@ function lightDraw() {
         gl.uniform1f(u.uBCast, BUILDINGS.CAST_M);
         gl.uniform1f(u.uBShade, BUILDINGS.SHADE);
         gl.uniform1f(u.uBPen, BUILDINGS.PENUMBRA_DEG * Math.PI / 180);
+        gl.uniform1f(u.uBBias, BUILDINGS.BIAS_M);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         if (bf > 0 && bf < 1) lightDraw();
     });
@@ -606,8 +613,8 @@ function bldSetup(gl) {
     bldS.tex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, bldS.tex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(1));
@@ -652,6 +659,7 @@ function bldTile(x, y, key) {
             for (let i = 0; i < n; i++) {
                 const f = layer.feature(i);
                 if (f.type !== 3) continue;
+                if (f.properties.hide_3d) continue;
                 const h = Math.min(BUILDINGS.MAX_M, Number(f.properties[BUILDINGS.HEIGHT]) || BUILDINGS.DEFAULT_M);
                 const b = [Infinity, Infinity, -Infinity, -Infinity], rings = f.loadGeometry().map(ring => {
                     const r = new Float64Array(ring.length * 2);
@@ -733,7 +741,7 @@ function bldRaster() {
             for (let i = 2; i < r.length; i += 2) ctx.lineTo(r[i] * s - ox, r[i + 1] * s - oy);
             ctx.closePath();
         }
-        ctx.fill();
+        ctx.fill('evenodd');
     }
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, bldS.tex);
@@ -763,10 +771,6 @@ function previewShow() {
         const spanMin = Math.max(1, Math.round(((w && w.end - w.start) || 3600000) / 60000));
         card.setAttribute('aria-valuenow', String(Math.round(preview.f * spanMin)));
         card.setAttribute('aria-valuetext', label);
-    }
-    if (arcEl) {
-        arcEl.setAttribute('aria-valuenow', String(Math.round(preview.f * 100)));
-        arcEl.setAttribute('aria-valuetext', label);
     }
     previewRay();
     lightDraw();
@@ -1095,15 +1099,15 @@ const tourBack = el('tourBack');
 const tourSkip = el('tourSkip');
 const tourDots = el('tourDots');
 const tourSteps = [
-    { title: 'Pick a spot', text: 'Drag the map so the dot sits on your chosen location. The time will update live.',
+    { title: 'Pick a spot', gif: '/assets/tour/pick-spot.gif',
       target: () => document.querySelector('.map-centre'), size: 22, radius: '50%', place: 'below' },
-    { title: 'Search', text: 'Looking for somewhere specific? Search for a town, street or landmark and the map moves there.',
+    { title: 'Search', gif: '/assets/tour/search.gif',
       target: () => el('searchToggle'), radius: '50%', place: 'below' },
-    { title: 'Golden hour times', text: 'Tap Morning or Evening to pin the sun line and preview the light and shadows on the hills. Drag across the card to move through the hour, or press play. Tap again to close.',
+    { title: 'Golden hour', gif: '/assets/tour/golden-hour.gif',
       target: () => el('windows'), radius: '24px', place: 'above' },
-    { title: 'Day and sun path', text: 'Change the day here, or open the arrow to see the sun path with sunrise and sunset.',
+    { title: 'Score and calendar', gif: '/assets/tour/score-calendar.gif',
       target: () => document.querySelector('.dock-row'), radius: '24px', place: 'above' },
-    { title: 'Location and menu', text: 'The top menu has more options, below that you can zoom to your current location, or share the selected day & location to plan your shoot.',
+    { title: 'Location and menu', gif: '/assets/tour/menu.gif',
       target: () => el('tools'), radius: '24px', place: 'below' }
 ];
 let tourIdx = 0, tourTimer = null, tourPoll = null, tourReturn = null;
@@ -1147,7 +1151,10 @@ function tourPlace(instant) {
         top = vh - ch - 140;
     }
     left = Math.max(M, Math.min(left, vw - cw - M));
-    top = Math.max(M, Math.min(top, vh - ch - M));
+    const dockEl = document.getElementById('dock');
+    const dockTop = dockEl ? dockEl.getBoundingClientRect().top : vh;
+    const maxTop = Math.min(vh - ch - M, dockTop - ch - 8);
+    top = Math.max(M, Math.min(top, maxTop));
     if (instant) { tourCard.classList.add('is-placing'); tourRing.classList.add('is-placing'); }
     tourCard.style.left = Math.round(left) + 'px';
     tourCard.style.top = Math.round(top) + 'px';
@@ -1162,7 +1169,13 @@ function tourShow(i, instant) {
     const last = i === tourSteps.length - 1;
     el('tourCount').textContent = 'Step ' + (i + 1) + ' of ' + tourSteps.length + '.';
     el('tourTitle').textContent = step.title;
-    el('tourText').textContent = step.text;
+    el('tourText').textContent = step.title;
+    const gif = el('tourGif');
+    if (gif) {
+        gif.hidden = !step.gif;
+        gif.alt = step.title;
+        if (step.gif && gif.getAttribute('src') !== step.gif) gif.src = step.gif;
+    }
     Array.from(tourDots.children).forEach((d, n) => d.classList.toggle('on', n === i));
     tourBack.hidden = i === 0;
     tourSkip.hidden = last;
@@ -1258,9 +1271,6 @@ let calOpen = false;
 let calMode = 'days';
 let calFocusDate = null;
 let calCloseTimer = null;
-
-el('prev-day').addEventListener('click', () => stepDay(-1));
-el('next-day').addEventListener('click', () => stepDay(1));
 
 function stepDay(offset) {
     date.setDate(date.getDate() + offset);
@@ -1359,7 +1369,7 @@ function placeCal() {
         calEl.style.top = '';
         return;
     }
-    const pill = calBtn.parentElement.getBoundingClientRect();
+    const pill = calBtn.getBoundingClientRect();
     const w = calEl.offsetWidth;
     const h = calEl.offsetHeight;
     const vw = document.documentElement.clientWidth;
@@ -1500,7 +1510,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && calOpen) {
 document.addEventListener('pointerdown', e => {
     if (!calOpen) return;
     const t = e.target;
-    if (calEl.contains(t) || calBtn.contains(t) || t === calScrim || (t.closest && t.closest('.datebar'))) return;
+    if (calEl.contains(t) || calBtn.contains(t) || t === calScrim) return;
     closeCal(false);
 });
 window.addEventListener('resize', () => { if (calOpen) placeCal(); });
@@ -1536,7 +1546,8 @@ function isToday(d) {
 
 function updateDateLabel() {
     const label = formatDateLabel(date);
-    el('dateLabel').textContent = label;
+    const dateLabel = el('dateLabel');
+    if (dateLabel) dateLabel.textContent = label;
     const tod = isToday(date);
     if (tod) calBtn.setAttribute('aria-current', 'date'); else calBtn.removeAttribute('aria-current');
     setNightVisible(tod);
@@ -1902,7 +1913,10 @@ bindRay(el('miniAm'), 'rise');
 bindRay(el('miniPm'), 'set');
 bindPin(el('miniAm'), 'rise');
 bindPin(el('miniPm'), 'set');
-map.on('click', () => { if (preview && pinKind) togglePin(pinKind); });
+map.on('click', () => {
+    if (preview && pinKind) togglePin(pinKind);
+    if (dockIsExpanded()) setDockExpanded(false);
+});
 bindRay(document.querySelector('.arc-end-l'), 'rise');
 bindRay(document.querySelector('.arc-end-r'), 'set');
 const chevronHit = e => (e.target && e.target.closest) ? e.target.closest('.sun-chevron-hit') : null;
@@ -2084,7 +2098,7 @@ function expandBtnLabel() {
     const score = bestSkyScore(skyState);
     if (score == null) return 'Expand details';
     const rating = ratingFor(score);
-    return `Expand details — Golden light score: ${score} (${rating.label})`;
+    return `Expand details — Golden light score: ${score}, ${rating.label}`;
 }
 function setDockExpanded(open) {
     dock.dataset.expanded = String(open);
@@ -2958,6 +2972,7 @@ function bestSkyScore(sky) {
 function updateScoreRing() {
     const btn = el('expandBtn');
     const num = el('weatherScore');
+    const ratingEl = el('scoreRating');
     const arc = btn && btn.querySelector('.score-ring-arc');
     if (!btn || !num || !arc) return;
     const score = bestSkyScore(skyState);
@@ -2968,6 +2983,7 @@ function updateScoreRing() {
         num.classList.remove('is-wide');
         arc.style.strokeDashoffset = String(SCORE_RING_C);
         arc.style.opacity = '0';
+        if (ratingEl) ratingEl.textContent = 'Score';
     } else {
         btn.dataset.score = String(score);
         num.textContent = String(score);
@@ -2975,6 +2991,7 @@ function updateScoreRing() {
         num.classList.toggle('is-wide', score >= 100);
         arc.style.strokeDashoffset = String(SCORE_RING_C * (1 - score / 100));
         arc.style.opacity = score > 0 ? '1' : '0';
+        if (ratingEl) ratingEl.textContent = ratingFor(score).label;
     }
     const label = expandBtnLabel();
     btn.setAttribute('aria-label', label);
@@ -3053,44 +3070,11 @@ function setDayPreview(f) {
     }
 }
 
-function arcFractionFromEvent(e) {
-    const r = arcEl.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width;
-    const vb = arcEl.viewBox.baseVal;
-    const svgX = vb.x + x * vb.width;
-    const f = Math.acos(Math.max(-1, Math.min(1, (ARC.cx - svgX) / ARC.r))) / Math.PI;
-    return Math.min(1, Math.max(0, f));
-}
-
 function bindArcScrub() {
     if (!arcEl) return;
-    arcEl.setAttribute('role', 'slider');
-    arcEl.setAttribute('tabindex', '0');
-    arcEl.setAttribute('aria-valuemin', '0');
-    arcEl.setAttribute('aria-valuemax', '100');
-    arcEl.setAttribute('aria-label', 'Sun path. Drag to preview the light through the day.');
-    let drag = null;
-    arcEl.addEventListener('pointerdown', e => {
-        if (e.button) return;
-        drag = { id: e.pointerId };
-        arcEl.setPointerCapture?.(e.pointerId);
-        setDayPreview(arcFractionFromEvent(e));
-    });
-    arcEl.addEventListener('pointermove', e => {
-        if (!drag || e.pointerId !== drag.id) return;
-        setDayPreview(arcFractionFromEvent(e));
-    });
-    const end = e => { if (drag && e.pointerId === drag.id) drag = null; };
-    arcEl.addEventListener('pointerup', end);
-    arcEl.addEventListener('pointercancel', end);
-    arcEl.addEventListener('keydown', e => {
-        const cur = preview && preview.kind === 'day' ? preview.f : 0.5;
-        const step = e.shiftKey ? 0.05 : 0.01;
-        const to = { ArrowLeft: cur - step, ArrowDown: cur - step, ArrowRight: cur + step, ArrowUp: cur + step, Home: 0, End: 1 }[e.key];
-        if (to === undefined) return;
-        e.preventDefault();
-        setDayPreview(to);
-    });
+    arcEl.setAttribute('role', 'img');
+    arcEl.removeAttribute('tabindex');
+    arcEl.setAttribute('aria-label', 'Sun path for the day');
 }
 
 let acTimer = 0, acSeq = 0;
@@ -3208,9 +3192,9 @@ function bindShortcuts() {
         const t = e.target;
         const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
         if (typing || calOpen || tourOpen) return;
-        if (e.key === 'ArrowLeft' && !e.altKey && !e.metaKey && !e.ctrlKey && !(preview && document.activeElement && document.activeElement.closest('.mini, #arc'))) {
+        if (e.key === 'ArrowLeft' && !e.altKey && !e.metaKey && !e.ctrlKey && !(preview && document.activeElement && document.activeElement.closest('.mini'))) {
             e.preventDefault(); stepDay(-1);
-        } else if (e.key === 'ArrowRight' && !e.altKey && !e.metaKey && !e.ctrlKey && !(preview && document.activeElement && document.activeElement.closest('.mini, #arc'))) {
+        } else if (e.key === 'ArrowRight' && !e.altKey && !e.metaKey && !e.ctrlKey && !(preview && document.activeElement && document.activeElement.closest('.mini'))) {
             e.preventDefault(); stepDay(1);
         } else if (e.key === ' ' && !e.repeat) {
             if (preview) { e.preventDefault(); previewPlay(); }
@@ -3282,4 +3266,5 @@ restoreSharedPreview();
 sunArrowsFade();
 supportWelcomeClosed();
 consentWelcomeClosed();
+maybeStartTour();
 
