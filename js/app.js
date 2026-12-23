@@ -1,6 +1,6 @@
 import { getTimeZone, zonedNoon, formatTime, placeTodayParts as zonedTodayParts, sameZonedDay } from './time.js';
 import { asDate, apparentAltitude, bearingAt, directionText as sunDirectionText, goldenHourBounds } from './sun.js';
-import { fetchSkyQuality, ratingFor } from './weather.js';
+import { fetchSkyQuality, ratingFor, SKY_TTL_MS } from './weather.js';
 import { readSpots, saveSpot, removeSpot, isSaved } from './spots.js';
 import { readRecent, pushRecent } from './recent.js';
 
@@ -1707,7 +1707,14 @@ function updateNow() {
     placeNowDot(s.frac);
 }
 setInterval(updateNow, 15000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) updateNow(); });
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    updateNow();
+    const day = placeDayKey();
+    const rolled = !!(day && skyFetchedPlaceDay && day !== skyFetchedPlaceDay);
+    const expired = !!(skyFetchedAt && Date.now() - skyFetchedAt >= SKY_TTL_MS);
+    if (rolled || expired) scheduleSky();
+});
 const arcEl = el('arc');
 const ARC = { cx: 156, hy: 156, r: 150 };
 let arcNow = null, arcPv = null;
@@ -2920,7 +2927,15 @@ function showLiveBeam(bearing) {
 
 let skySeq = 0;
 let skyState = null;
+let skyFetchedAt = 0;
+let skyFetchedPlaceDay = '';
 const SCORE_RING_C = 2 * Math.PI * 18.6;
+
+function placeDayKey() {
+    if (!sunInfo || !sunInfo.timeZone) return '';
+    const t = zonedTodayParts(sunInfo.timeZone);
+    return `${t.y}-${String(t.m + 1).padStart(2, '0')}-${String(t.d).padStart(2, '0')}`;
+}
 
 function bestSkyScore(sky) {
     if (!sky || !sky.available) return null;
@@ -2973,9 +2988,15 @@ function scheduleSky() {
     fetchSkyQuality(sunInfo.lat, sunInfo.lng, date, sunInfo.timeZone, sunInfo).then(sky => {
         if (seq !== skySeq) return;
         skyState = sky;
+        skyFetchedAt = Date.now();
+        skyFetchedPlaceDay = placeDayKey();
         updateScoreRing();
         if (weatherPanelOpen()) renderWeatherPanel();
     });
+}
+
+function cloudPct(value) {
+    return Number.isFinite(value) ? `${value}%` : '–';
 }
 
 function weatherCard(name, q) {
@@ -2994,7 +3015,7 @@ function weatherCard(name, q) {
       </div>
       <p class="wx-why">${q.detail}</p>
       <ul class="wx-factors">
-        <li>High ${q.high}%</li><li>Mid ${q.mid}%</li><li>Low ${q.low}%</li>
+        <li>High ${cloudPct(q.high)}</li><li>Mid ${cloudPct(q.mid)}</li><li>Low ${cloudPct(q.low)}</li>
         ${horizon}${vis}${rh}${rain}
       </ul>
     </article>`;
