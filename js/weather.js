@@ -1,7 +1,7 @@
 /** Open-Meteo sunrise and sunset quality. Free, keyless, degrades offline or outside forecast range. */
 
 const CACHE = new Map();
-const TTL_MS = 30 * 60 * 1000;
+export const SKY_TTL_MS = 30 * 60 * 1000;
 const HORIZON_KM = 70;
 const CARDINALS = ['northern', 'north-eastern', 'eastern', 'south-eastern', 'southern', 'south-western', 'western', 'north-western'];
 
@@ -14,8 +14,41 @@ function isoDate(date) {
     return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
 }
 
+function selectedDateStr(date) {
+    if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
+    return isoDate(date);
+}
+
+export function zonedCalendarDate(ms, timeZone) {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: timeZone || 'UTC',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    }).formatToParts(new Date(ms));
+    const g = type => parts.find(x => x.type === type).value;
+    return `${g('year')}-${g('month')}-${g('day')}`;
+}
+
+export function calendarDayDiff(fromYmd, toYmd) {
+    const parse = ymd => {
+        const [y, m, d] = String(ymd).split('-').map(Number);
+        return Date.UTC(y, m - 1, d);
+    };
+    return Math.round((parse(toYmd) - parse(fromYmd)) / 86400000);
+}
+
+export function forecastDayOffset(date, timeZone, nowMs) {
+    const todayStr = zonedCalendarDate(nowMs == null ? Date.now() : nowMs, timeZone);
+    return calendarDayDiff(todayStr, selectedDateStr(date));
+}
+
 function clamp(n, a, b) {
     return Math.min(b, Math.max(a, n));
+}
+
+function lerp(a, b, t) {
+    return a + (b - a) * t;
 }
 
 function bell(x, peak, sigma) {
@@ -35,39 +68,80 @@ function hourIndex(times, isoHour) {
     return bestD <= 90 * 60 * 1000 ? best : -1;
 }
 
-function numAt(arr, i) {
+export function numAt(arr, i) {
     if (!arr || i < 0 || i >= arr.length) return NaN;
-    return Number(arr[i]);
+    const v = arr[i];
+    if (v == null || v === '') return NaN;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : NaN;
 }
 
-function sampleWindow(hourly, start, end, timeZone) {
+function zonedStamp(ms, timeZone) {
+    const p = new Intl.DateTimeFormat('en-CA', {
+        timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+    }).formatToParts(new Date(ms));
+    const g = type => p.find(x => x.type === type).value;
+    const hour = g('hour') === '24' ? '00' : g('hour');
+    return {
+        isoHour: `${g('year')}-${g('month')}-${g('day')}T${hour}:00`,
+        hour: Number(hour),
+        minute: Number(g('minute')),
+        second: Number(g('second')),
+        year: Number(g('year')),
+        month: Number(g('month')),
+        day: Number(g('day'))
+    };
+}
+
+function nextHourIso(stamp) {
+    if (stamp.hour < 23) {
+        return `${String(stamp.year).padStart(4, '0')}-${String(stamp.month).padStart(2, '0')}-${String(stamp.day).padStart(2, '0')}T${String(stamp.hour + 1).padStart(2, '0')}:00`;
+    }
+    const next = new Date(Date.UTC(stamp.year, stamp.month - 1, stamp.day + 1));
+    const p = n => String(n).padStart(2, '0');
+    return `${next.getUTCFullYear()}-${p(next.getUTCMonth() + 1)}-${p(next.getUTCDate())}T00:00`;
+}
+
+function lerpHour(arr, times, isoHour, isoNext, frac) {
+    const v0 = numAt(arr, hourIndex(times, isoHour));
+    const v1 = numAt(arr, hourIndex(times, isoNext));
+    if (Number.isFinite(v0) && Number.isFinite(v1)) return v0 + (v1 - v0) * frac;
+    if (Number.isFinite(v0)) return v0;
+    if (Number.isFinite(v1)) return v1;
+    return NaN;
+}
+
+function precipAt(arr, times, isoHour, isoNext, minute, second) {
+    const onHour = minute === 0 && second === 0;
+    const preferred = onHour ? isoHour : isoNext;
+    let i = hourIndex(times, preferred);
+    if (i < 0) i = hourIndex(times, onHour ? isoNext : isoHour);
+    return numAt(arr, i);
+}
+
+export function sampleWindow(hourly, start, end, timeZone) {
     if (!hourly || !hourly.time || !start || !end) return null;
     const samples = [];
     const from = Math.min(start.getTime(), end.getTime());
     const to = Math.max(start.getTime(), end.getTime());
     const step = Math.max(10 * 60 * 1000, (to - from) / 6);
     for (let t = from; t <= to; t += step) {
-        const p = new Intl.DateTimeFormat('en-CA', {
-            timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
-            hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
-        }).formatToParts(new Date(t));
-        const g = type => p.find(x => x.type === type).value;
-        const hour = g('hour') === '24' ? '00' : g('hour');
-        const iso = `${g('year')}-${g('month')}-${g('day')}T${hour}:00`;
-        const i = hourIndex(hourly.time, iso);
-        if (i < 0) continue;
+        const stamp = zonedStamp(t, timeZone);
+        const isoNext = nextHourIso(stamp);
+        const frac = (stamp.minute + stamp.second / 60) / 60;
         samples.push({
-            low: numAt(hourly.cloud_cover_low, i),
-            mid: numAt(hourly.cloud_cover_mid, i),
-            high: numAt(hourly.cloud_cover_high, i),
-            vis: numAt(hourly.visibility, i),
-            precip: numAt(hourly.precipitation, i),
-            rh: numAt(hourly.relative_humidity_2m, i)
+            low: lerpHour(hourly.cloud_cover_low, hourly.time, stamp.isoHour, isoNext, frac),
+            mid: lerpHour(hourly.cloud_cover_mid, hourly.time, stamp.isoHour, isoNext, frac),
+            high: lerpHour(hourly.cloud_cover_high, hourly.time, stamp.isoHour, isoNext, frac),
+            vis: lerpHour(hourly.visibility, hourly.time, stamp.isoHour, isoNext, frac),
+            precip: precipAt(hourly.precipitation, hourly.time, stamp.isoHour, isoNext, stamp.minute, stamp.second),
+            rh: lerpHour(hourly.relative_humidity_2m, hourly.time, stamp.isoHour, isoNext, frac)
         });
     }
     if (!samples.length) return null;
     const avg = key => {
-        const vals = samples.map(x => x[key]).filter(v => isFinite(v));
+        const vals = samples.map(x => x[key]).filter(v => Number.isFinite(v));
         return vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : NaN;
     };
     return { low: avg('low'), mid: avg('mid'), high: avg('high'), vis: avg('vis'), precip: avg('precip'), rh: avg('rh') };
@@ -94,8 +168,8 @@ function sunBearing(time, lat, lng) {
 }
 
 function canvasScore(high, mid) {
-    const h = clamp(isFinite(high) ? high : 0, 0, 100);
-    const m = clamp(isFinite(mid) ? mid : 0, 0, 100);
+    const h = clamp(Number.isFinite(high) ? high : 0, 0, 100);
+    const m = clamp(Number.isFinite(mid) ? mid : 0, 0, 100);
     if (h < 12 && m < 12) return clamp(56 + (h + m) * 0.12, 54, 62);
     const highFit = h < 8 ? 0.12 : Math.max(bell(h, 50, 26), h > 85 ? 0.32 : 0);
     const midFit = m < 6 ? 0.18 : bell(m, 35, 22);
@@ -103,7 +177,7 @@ function canvasScore(high, mid) {
 }
 
 function lowPenalty(low) {
-    const v = clamp(isFinite(low) ? low : 0, 0, 100);
+    const v = clamp(Number.isFinite(low) ? low : 0, 0, 100);
     if (v <= 20) return 0;
     if (v <= 40) return (v - 20) * 0.35;
     if (v <= 60) return 7 + (v - 40) * 0.7;
@@ -112,16 +186,18 @@ function lowPenalty(low) {
 }
 
 function horizonAdjust(horizonLow) {
-    if (!isFinite(horizonLow)) return 0;
-    if (horizonLow < 25) return 4;
-    if (horizonLow < 45) return 0;
-    if (horizonLow < 60) return -10;
-    if (horizonLow < 80) return -22;
-    return -32;
+    if (!Number.isFinite(horizonLow)) return 0;
+    const h = clamp(horizonLow, 0, 100);
+    if (h <= 25) return 4;
+    if (h <= 35) return lerp(4, 0, (h - 25) / 10);
+    if (h <= 50) return lerp(0, -8, (h - 35) / 15);
+    if (h <= 70) return lerp(-8, -18, (h - 50) / 20);
+    if (h <= 90) return lerp(-18, -28, (h - 70) / 20);
+    return lerp(-28, -32, (h - 90) / 10);
 }
 
 function visAdjust(visKm) {
-    if (!isFinite(visKm)) return 0;
+    if (!Number.isFinite(visKm)) return 0;
     if (visKm >= 20) return 6;
     if (visKm >= 15) return 4;
     if (visKm >= 10) return 1;
@@ -131,7 +207,7 @@ function visAdjust(visKm) {
 }
 
 function humidityAdjust(rh) {
-    if (!isFinite(rh)) return 0;
+    if (!Number.isFinite(rh)) return 0;
     if (rh <= 65) return 3;
     if (rh <= 78) return 1;
     if (rh <= 88) return 0;
@@ -140,14 +216,35 @@ function humidityAdjust(rh) {
 }
 
 function precipAdjust(precip, horizonOpen, upperBroken) {
-    const p = isFinite(precip) ? precip : 0;
+    const p = Number.isFinite(precip) ? precip : 0;
     if (p < 0.08) return 0;
     if (p < 0.35) return (horizonOpen && upperBroken) ? -4 : -9;
     if (p < 1) return -14;
     return -22;
 }
 
+function localLowCap(low) {
+    if (!Number.isFinite(low) || low <= 25) return 100;
+    if (low <= 55) return lerp(100, 78, (low - 25) / 30);
+    if (low <= 80) return lerp(78, 42, (low - 55) / 25);
+    return lerp(42, 26, (low - 80) / 20);
+}
+
+function horizonCap(horizonLow) {
+    if (!Number.isFinite(horizonLow) || horizonLow <= 30) return 100;
+    if (horizonLow <= 60) return lerp(100, 72, (horizonLow - 30) / 30);
+    if (horizonLow <= 80) return lerp(72, 48, (horizonLow - 60) / 20);
+    return lerp(48, 36, (horizonLow - 80) / 20);
+}
+
+function fogLowCap(low, visKm) {
+    if (!Number.isFinite(low) || !Number.isFinite(visKm) || visKm >= 5 || low <= 70) return 100;
+    if (low <= 85) return lerp(100, 28, (low - 70) / 15);
+    return lerp(28, 22, (Math.min(low, 100) - 85) / 15);
+}
+
 export function ratingFor(score) {
+    if (!Number.isFinite(score)) return { grade: 'poor', label: 'Poor' };
     if (score < 25) return { grade: 'poor', label: 'Poor' };
     if (score < 50) return { grade: 'fair', label: 'Fair' };
     if (score < 70) return { grade: 'good', label: 'Good' };
@@ -155,51 +252,103 @@ export function ratingFor(score) {
     return { grade: 'epic', label: 'Epic' };
 }
 
-function horizonStatus(horizonLow) {
-    if (!isFinite(horizonLow)) return null;
+export function horizonStatus(horizonLow) {
+    if (!Number.isFinite(horizonLow)) return null;
     if (horizonLow < 30) return 'open';
     if (horizonLow < 60) return 'patchy';
     return 'blocked';
 }
 
 function compassName(bearing) {
-    if (!isFinite(bearing)) return '';
+    if (!Number.isFinite(bearing)) return '';
     return CARDINALS[Math.round(bearing / 45) % 8];
 }
 
-function explain(sample, horizonLow, bearing, kind) {
-    const low = sample.low, mid = sample.mid, high = sample.high;
-    const visKm = sample.vis / 1000;
-    const precip = sample.precip;
+function sampleHasCore(sample) {
+    if (!sample) return false;
+    return [sample.low, sample.mid, sample.high, sample.vis, sample.precip, sample.rh]
+        .some(v => Number.isFinite(v));
+}
+
+function horizonPhrase(status, dir) {
+    if (status === 'open') return `an open ${dir} horizon`;
+    if (status === 'patchy') return `a patchy ${dir} horizon`;
+    if (status === 'blocked') return `a blocked ${dir} horizon`;
+    return '';
+}
+
+function explain(sample, horizonLow, bearing, kind, score) {
+    const low = Number.isFinite(sample.low) ? sample.low : 0;
+    const mid = Number.isFinite(sample.mid) ? sample.mid : 0;
+    const high = Number.isFinite(sample.high) ? sample.high : 0;
+    const visKm = Number.isFinite(sample.vis) ? sample.vis / 1000 : NaN;
+    const precip = Number.isFinite(sample.precip) ? sample.precip : 0;
     const rh = sample.rh;
     const dir = compassName(bearing) || (kind === 'rise' ? 'eastern' : 'western');
     const canvas = (high >= 25 && high <= 75) || (mid >= 15 && mid <= 55);
     const cloudless = high < 12 && mid < 12 && low < 18;
-    const horizonOpen = !isFinite(horizonLow) || horizonLow < 45;
+    const status = horizonStatus(horizonLow);
+    const horizonOpen = status === 'open';
+    const hz = horizonPhrase(status, dir);
+    const rhN = Number.isFinite(rh) ? Math.round(rh) : null;
+    const haze = score < 70 && ((rhN != null && rhN > 88) || (Number.isFinite(visKm) && visKm < 8));
+    const crisp = Number.isFinite(visKm) && visKm >= 15 && !(rhN != null && rhN > 70);
+    const dryAir = crisp || (Number.isFinite(visKm) && visKm >= 10 && rhN != null && rhN <= 65);
 
     if (precip >= 0.4 && !(precip < 1 && horizonOpen && canvas && low < 45)) {
-        return 'Rain is likely to wash out the colour.';
+        return hz
+            ? `Rain is likely to wash out the colour over ${hz}.`
+            : 'Rain is likely to wash out the colour.';
     }
     if (precip >= 0.1 && horizonOpen && canvas && low < 45) {
-        return 'Light showers, but broken upper cloud may still catch colour.';
+        return `Light showers, but broken upper cloud may still catch colour over ${hz}.`;
     }
-    if (low >= 70 || visKm < 3) {
-        return 'Thick low cloud likely to block the horizon.';
+    if (precip >= 0.1) {
+        return hz
+            ? `Light rain is likely to mute the colour, with ${hz}.`
+            : 'Light rain is likely to mute the colour.';
     }
-    if (isFinite(horizonLow) && horizonLow >= 60) {
-        return `Low cloud on the ${dir} horizon may hide the sun.`;
+    if (Number.isFinite(visKm) && visKm < 3 && low < 70) {
+        return hz
+            ? `Fog or mist is likely to hide ${hz}, with poor visibility.`
+            : 'Fog or mist is likely to hide the horizon, with poor visibility.';
     }
-    if ((isFinite(rh) && rh > 88) || visKm < 8) {
-        return 'Hazy, moist air will dull the reds and golds.';
+    if (low >= 70 || (Number.isFinite(visKm) && visKm < 3)) {
+        return hz
+            ? `Thick low cloud and ${hz} are likely to hide the sun.`
+            : 'Thick low cloud likely to block the horizon.';
+    }
+    if (status === 'blocked') {
+        let line = low >= 40
+            ? `Heavy low cloud and ${hz} are likely to hide the sun`
+            : `Low cloud on ${hz} may hide the sun`;
+        if (haze) line += ', with damp, hazy air dulling any glow';
+        return line + '.';
+    }
+    if (haze) {
+        const cloudBit = canvas
+            ? (high >= 25 && high <= 75 && mid >= 15 ? 'Patchy high and mid cloud' : high >= 25 && high <= 75 ? 'Patchy high cloud' : 'Patchy mid cloud')
+            : cloudless ? 'A clear sky' : 'Broken cloud';
+        const hzBit = hz ? ` with ${hz}` : '';
+        const moist = rhN != null && rhN > 88 ? 'moist air' : 'hazy air';
+        return `${cloudBit}${hzBit}, though ${moist} will soften the reds and golds.`;
     }
     if (canvas && low < 40 && horizonOpen) {
-        const cloud = high >= 25 && high <= 75 ? 'High clouds' : 'Mid clouds';
-        return `${cloud} to catch colour with an open ${dir} horizon.`;
+        const cloud = high >= 25 && high <= 75 ? 'Broken high cloud' : 'Broken mid cloud';
+        const air = dryAir ? ', with clear, dry air for vivid reds and golds' : '';
+        return `${cloud} to catch warm colour over ${hz}${air}.`;
+    }
+    if (canvas && low < 40 && status === 'patchy') {
+        const cloud = high >= 25 && high <= 75 ? 'High cloud' : 'Mid cloud';
+        return `${cloud} may still catch colour, though ${hz} is uneven.`;
     }
     if (cloudless) {
-        return 'Clear sky — clean golden light, softer colour.';
+        const hzBit = hz ? ` with ${hz}` : '';
+        const air = crisp ? ' and crisp visibility' : '';
+        return `Clear sky${hzBit}${air} — clean golden light, though softer colour without high cloud.`;
     }
-    return 'Broken cloud: colour may flare in gaps, then fade.';
+    const hzBit = hz ? ` over ${hz}` : '';
+    return `Broken cloud${hzBit}: colour may flare in gaps, then fade.`;
 }
 
 /**
@@ -207,44 +356,47 @@ function explain(sample, horizonLow, bearing, kind) {
  * low cloud and a blocked horizon kill it, clean dry air keeps it vivid.
  */
 export function scoreEvent(sample, horizonLow, bearing, kind) {
-    if (!sample) return null;
-    const visKm = isFinite(sample.vis) ? sample.vis / 1000 : NaN;
-    const cloudless = sample.high < 12 && sample.mid < 12 && sample.low < 18;
-    const horizonOpen = !isFinite(horizonLow) || horizonLow < 45;
-    const upperBroken = (sample.high >= 18 && sample.high <= 80) || (sample.mid >= 12 && sample.mid <= 65);
+    if (!sampleHasCore(sample)) return null;
+    const visKm = Number.isFinite(sample.vis) ? sample.vis / 1000 : NaN;
+    const low = sample.low;
+    const high = sample.high;
+    const mid = sample.mid;
+    const cloudless = high < 12 && mid < 12 && low < 18;
+    const status = horizonStatus(horizonLow);
+    const horizonOpen = status === 'open' || status == null;
+    const horizonBlocked = status === 'blocked';
+    const upperBroken = (high >= 18 && high <= 80) || (mid >= 12 && mid <= 65);
 
-    let score = canvasScore(sample.high, sample.mid);
-    score -= lowPenalty(sample.low);
+    let score = canvasScore(high, mid);
+    score -= lowPenalty(low);
     score += horizonAdjust(horizonLow);
     score += visAdjust(visKm);
     score += humidityAdjust(sample.rh);
     score += precipAdjust(sample.precip, horizonOpen, upperBroken);
 
-    if (sample.low >= 85 && visKm < 5) score = Math.min(score, 22);
-    if (sample.low >= 80) score = Math.min(score, 28);
-    else if (sample.low >= 60) score = Math.min(score, 44);
-    if (isFinite(horizonLow) && horizonLow >= 80) score = Math.min(score, 44);
-    else if (isFinite(horizonLow) && horizonLow >= 60) score = Math.min(score, 54);
-    const cleanAir = visKm >= 10 && !(sample.rh > 88) && sample.precip < 0.1;
-    if (cloudless && cleanAir) score = clamp(score, 50, 65);
+    const cleanAir = visKm >= 10 && !(sample.rh > 88) && !(sample.precip >= 0.1);
+    if (cloudless && cleanAir && !horizonBlocked) score = clamp(score, 50, 65);
     else if (cloudless) score = Math.min(score, 65);
+
+    score = Math.min(score, localLowCap(low));
+    score = Math.min(score, fogLowCap(low, visKm));
+    score = Math.min(score, horizonCap(horizonLow));
     score = Math.round(clamp(score, 0, 100));
 
     const rating = ratingFor(score);
-    const status = horizonStatus(horizonLow);
     return {
         score,
         grade: rating.grade,
         label: rating.label,
-        detail: explain(sample, horizonLow, bearing, kind),
-        low: Math.round(sample.low),
-        mid: Math.round(sample.mid),
-        high: Math.round(sample.high),
-        visKm: isFinite(visKm) ? Math.round(visKm * 10) / 10 : null,
-        rh: isFinite(sample.rh) ? Math.round(sample.rh) : null,
-        precip: isFinite(sample.precip) ? Math.round(sample.precip * 10) / 10 : 0,
+        detail: explain(sample, horizonLow, bearing, kind, score),
+        low: Number.isFinite(low) ? Math.round(low) : null,
+        mid: Number.isFinite(mid) ? Math.round(mid) : null,
+        high: Number.isFinite(high) ? Math.round(high) : null,
+        visKm: Number.isFinite(visKm) ? Math.round(visKm * 10) / 10 : null,
+        rh: Number.isFinite(sample.rh) ? Math.round(sample.rh) : null,
+        precip: Number.isFinite(sample.precip) ? Math.round(sample.precip * 10) / 10 : 0,
         horizon: status,
-        horizonLow: isFinite(horizonLow) ? Math.round(horizonLow) : null,
+        horizonLow: Number.isFinite(horizonLow) ? Math.round(horizonLow) : null,
         horizonDir: compassName(bearing)
     };
 }
@@ -277,16 +429,17 @@ function eventWindow(kind, windows) {
     return { start: windows.pmStart || windows.sunset, end };
 }
 
+export function resetSkyCache() {
+    CACHE.clear();
+}
+
 export async function fetchSkyQuality(lat, lng, date, timeZone, windows) {
-    const dateStr = isoDate(date);
+    const dateStr = selectedDateStr(date);
     const key = cacheKey(lat, lng, dateStr);
     const hit = CACHE.get(key);
-    if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
+    if (hit && Date.now() - hit.at < SKY_TTL_MS) return hit.value;
 
-    const today = new Date();
-    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    const dayMs = 86400000;
-    const delta = Math.round((new Date(date.getFullYear(), date.getMonth(), date.getDate()) - start) / dayMs);
+    const delta = forecastDayOffset(dateStr, timeZone);
     if (delta < 0 || delta > 15) {
         const value = { available: false, reason: 'range' };
         CACHE.set(key, { at: Date.now(), value });
@@ -295,8 +448,8 @@ export async function fetchSkyQuality(lat, lng, date, timeZone, windows) {
 
     const riseBearing = sunBearing(windows.sunrise, lat, lng);
     const setBearing = sunBearing(windows.sunset, lat, lng);
-    const risePt = isFinite(riseBearing) ? destinationPoint(lat, lng, riseBearing, HORIZON_KM) : null;
-    const setPt = isFinite(setBearing) ? destinationPoint(lat, lng, setBearing, HORIZON_KM) : null;
+    const risePt = Number.isFinite(riseBearing) ? destinationPoint(lat, lng, riseBearing, HORIZON_KM) : null;
+    const setPt = Number.isFinite(setBearing) ? destinationPoint(lat, lng, setBearing, HORIZON_KM) : null;
 
     const scorePair = (localHourly, riseHourly, setHourly) => {
         const amWin = eventWindow('rise', windows);
@@ -329,6 +482,7 @@ export async function fetchSkyQuality(lat, lng, date, timeZone, windows) {
         const riseHourly = list[1] && list[1].hourly ? list[1].hourly : null;
         const setHourly = list[2] && list[2].hourly ? list[2].hourly : null;
         const value = scorePair(local, riseHourly, setHourly);
+        if (!value.available) return { available: false, reason: 'offline' };
         CACHE.set(key, { at: Date.now(), value });
         return value;
     } catch (e) {

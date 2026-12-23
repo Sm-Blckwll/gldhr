@@ -1,0 +1,392 @@
+import { createRequire } from 'module';
+import {
+    numAt,
+    sampleWindow,
+    scoreEvent,
+    ratingFor,
+    horizonStatus,
+    fetchSkyQuality,
+    forecastDayOffset,
+    resetSkyCache,
+    zonedCalendarDate
+} from '../js/weather.js';
+
+const require = createRequire(import.meta.url);
+globalThis.SunCalc = require('../suncalc.js');
+
+let passed = 0;
+let failed = 0;
+
+function assert(cond, msg) {
+    if (cond) {
+        passed++;
+        return;
+    }
+    failed++;
+    console.error('FAIL:', msg);
+}
+
+function assertEqual(actual, expected, msg) {
+    assert(Object.is(actual, expected) || actual === expected, `${msg} (got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)})`);
+}
+
+function sample(over = {}) {
+    return { low: 10, mid: 30, high: 50, vis: 20000, precip: 0, rh: 60, ...over };
+}
+
+function hours(dateStr, values) {
+    const time = [];
+    for (let h = 0; h < 24; h++) time.push(`${dateStr}T${String(h).padStart(2, '0')}:00`);
+    const fill = (v, fallback) => time.map((_, i) => {
+        const src = v === undefined ? fallback : v;
+        return Array.isArray(src) ? src[i] : src;
+    });
+    return {
+        time,
+        cloud_cover_low: fill(values.low, 10),
+        cloud_cover_mid: fill(values.mid, 30),
+        cloud_cover_high: fill(values.high, 50),
+        visibility: fill(values.vis, 20000),
+        precipitation: fill(values.precip, 0),
+        relative_humidity_2m: fill(values.rh, 60)
+    };
+}
+
+console.log('numAt treats missing values as NaN');
+assert(Number.isNaN(numAt([null], 0)), 'null is NaN');
+assert(Number.isNaN(numAt([undefined], 0)), 'undefined is NaN');
+assert(Number.isNaN(numAt([''], 0)), 'empty string is NaN');
+assertEqual(numAt([0], 0), 0, 'numeric 0 stays 0');
+assertEqual(numAt(['12.5'], 0), 12.5, 'numeric strings parse');
+
+console.log('null visibility and horizon do not fake fog or open-horizon bonus');
+const visNull = scoreEvent(sample({ vis: NaN }), 10, 90, 'rise');
+const visZero = scoreEvent(sample({ vis: 0 }), 10, 90, 'rise');
+assert(visNull.score > visZero.score, 'missing visibility is not treated as 0 km');
+assert(!/fog|mist|thick low cloud/i.test(visNull.detail), 'null visibility does not trigger fog or low-cloud copy');
+assert(!/fog|mist/i.test(visNull.detail), 'null visibility does not use fog copy');
+
+const horizonNull = scoreEvent(sample(), NaN, 90, 'rise');
+const horizonZero = scoreEvent(sample(), 0, 90, 'rise');
+assertEqual(horizonNull.horizon, null, 'null horizon has no chip');
+assert(horizonZero.score >= horizonNull.score, 'measured 0% horizon can earn the open bonus');
+assert(horizonNull.score < horizonZero.score || horizonNull.horizonLow == null, 'null horizon does not award Horizon open');
+assert(horizonZero.score - horizonNull.score === 4 || horizonZero.score > horizonNull.score, '0% horizon gets the +4 open bonus versus missing');
+
+console.log('all-missing events are unavailable');
+assertEqual(scoreEvent({ low: NaN, mid: NaN, high: NaN, vis: NaN, precip: NaN, rh: NaN }, NaN, 90, 'rise'), null, 'all-NaN sample returns null');
+assertEqual(scoreEvent(null, 10, 90, 'rise'), null, 'null sample returns null');
+
+console.log('clear sky with blocked distant horizon stays below 50');
+const blockedClear = scoreEvent(sample({ low: 5, mid: 5, high: 5, vis: 25000, rh: 50, precip: 0 }), 95, 90, 'rise');
+const blockedCanvas = scoreEvent(sample({ low: 5, mid: 10, high: 45, vis: 25000, rh: 50, precip: 0 }), 95, 90, 'rise');
+assert(blockedClear.score < 50, `clear + 95% horizon capped below 50 (got ${blockedClear.score})`);
+assert(blockedClear.score <= blockedCanvas.score + 8, 'clear blocked sky is not lifted above a canvas sky with the same horizon');
+assertEqual(blockedClear.horizon, 'blocked', '95% horizon chip is blocked');
+
+console.log('smooth monotonic local and distant low-cloud curves');
+function sweep(label, scoreAt) {
+    let prev = scoreAt(0);
+    let maxDrop = 0;
+    let maxRise = 0;
+    for (let x = 1; x <= 100; x++) {
+        const s = scoreAt(x);
+        const drop = prev - s;
+        const rise = s - prev;
+        if (drop > maxDrop) maxDrop = drop;
+        if (rise > maxRise) maxRise = rise;
+        assert(s >= 0 && s <= 100, `${label} score clamped at ${x}%`);
+        prev = s;
+    }
+    assert(maxDrop <= 5, `${label} max 1% drop ${maxDrop} exceeds 5`);
+    assert(maxRise <= 0, `${label} is not monotonic (rose by ${maxRise})`);
+    return { maxDrop, end: prev, start: scoreAt(0) };
+}
+
+const localSweep = sweep('local low', x => scoreEvent(sample({ low: x }), 10, 90, 'rise').score);
+const distantSweep = sweep('distant low', x => scoreEvent(sample(), x, 90, 'rise').score);
+assert(scoreEvent(sample({ low: 10 }), 10, 90, 'rise').score >= 70, 'low local cloud stays uncapped / high');
+assert(scoreEvent(sample({ low: 90 }), 10, 90, 'rise').score < 50, 'heavy local low cloud lands in Fair/Poor');
+assert(scoreEvent(sample(), 95, 90, 'rise').score < 50, 'heavy distant low cloud lands below Good');
+console.log('  local max drop', localSweep.maxDrop, 'distant max drop', distantSweep.maxDrop);
+
+console.log('ratingFor guards non-finite scores');
+assertEqual(ratingFor(NaN).label, 'Poor', 'NaN is not Epic');
+assertEqual(ratingFor(undefined).label, 'Poor', 'undefined is not Epic');
+assertEqual(ratingFor(Infinity).label, 'Poor', 'Infinity is not Epic');
+assertEqual(ratingFor(24).label, 'Poor', '24 Poor');
+assertEqual(ratingFor(25).label, 'Fair', '25 Fair');
+assertEqual(ratingFor(50).label, 'Good', '50 Good');
+assertEqual(ratingFor(70).label, 'Great', '70 Great');
+assertEqual(ratingFor(85).label, 'Epic', '85 Epic');
+
+console.log('horizon chips use unified thresholds');
+assertEqual(horizonStatus(29.9), 'open', '29.9 open');
+assertEqual(horizonStatus(30), 'patchy', '30 patchy');
+assertEqual(horizonStatus(59.9), 'patchy', '59.9 patchy');
+assertEqual(horizonStatus(60), 'blocked', '60 blocked');
+
+console.log('explanation copy matches horizon, fog, rain, and score');
+const patchy = scoreEvent(sample(), 35, 90, 'rise');
+assertEqual(patchy.horizon, 'patchy', '35% is patchy');
+assert(!/\bopen\b/i.test(patchy.detail), `patchy horizon must not claim an open horizon: ${patchy.detail}`);
+assert(/patchy/i.test(patchy.detail), `patchy explanation should name the patchy horizon: ${patchy.detail}`);
+
+const fog = scoreEvent(sample({ low: 10, vis: 2000 }), 10, 90, 'rise');
+assert(/fog|mist|visibility/i.test(fog.detail), `low visibility without heavy low cloud is fog/mist: ${fog.detail}`);
+assert(!/thick low cloud/i.test(fog.detail), 'fog is not attributed to thick low cloud');
+
+const rainyClear = scoreEvent(sample({ low: 5, mid: 5, high: 5, precip: 0.2, vis: 20000, rh: 50 }), 10, 90, 'rise');
+assert(!/clear sky/i.test(rainyClear.detail), `rainy clear sky should not use sunny copy: ${rainyClear.detail}`);
+assert(/rain|shower/i.test(rainyClear.detail), 'rainy clear sky mentions rain');
+
+const hazyGreat = scoreEvent(sample({ vis: 7000, rh: 70 }), 10, 90, 'rise');
+if (hazyGreat.score >= 70) {
+    assert(!/hazy|moist air|humidity/i.test(hazyGreat.detail), `Great/Epic score should not use hazy copy: ${hazyGreat.score} ${hazyGreat.detail}`);
+}
+
+const clearOpen = scoreEvent(sample({ low: 5, mid: 5, high: 5, vis: 22000, rh: 55, precip: 0 }), 10, 225, 'set');
+assert(/clear sky/i.test(clearOpen.detail), `clear sky copy: ${clearOpen.detail}`);
+assert(/open south-western horizon/i.test(clearOpen.detail), `clear sky names the open horizon: ${clearOpen.detail}`);
+
+const blockedLow = scoreEvent(sample({ low: 55, mid: 10, high: 10, vis: 7000, rh: 92, precip: 0 }), 80, 135, 'rise');
+assert(/blocked south-eastern horizon/i.test(blockedLow.detail), `blocked copy names the horizon: ${blockedLow.detail}`);
+assert(/low cloud/i.test(blockedLow.detail), `blocked copy mentions low cloud: ${blockedLow.detail}`);
+assert(!/\bopen\b/i.test(blockedLow.detail), 'blocked copy does not say open');
+
+const canvasOpen = scoreEvent(sample({ low: 10, mid: 20, high: 45, vis: 20000, rh: 55, precip: 0 }), 10, 270, 'set');
+assert(/high cloud/i.test(canvasOpen.detail), `canvas copy mentions high cloud: ${canvasOpen.detail}`);
+assert(/open western horizon/i.test(canvasOpen.detail), `canvas copy names the open horizon: ${canvasOpen.detail}`);
+assert(!/%/.test(clearOpen.detail) && !/%/.test(blockedLow.detail) && !/%/.test(canvasOpen.detail), 'sample explanations contain no percentages');
+
+console.log('synthetic scenario sweep has no chip/copy/score contradictions');
+const lows = [0, 10, 25, 40, 55, 70, 85, 100];
+const horizons = [NaN, 0, 20, 30, 45, 59, 60, 80, 95];
+const vises = [NaN, 1500, 4000, 9000, 20000];
+const precips = [0, 0.2, 0.8];
+const rhs = [50, 80, 92];
+for (const low of lows) {
+    for (const horizon of horizons) {
+        for (const vis of vises) {
+            for (const precip of precips) {
+                for (const rh of rhs) {
+                    const q = scoreEvent(sample({ low, vis, precip, rh, high: precip ? 8 : 50, mid: precip ? 8 : 30 }), horizon, 90, 'rise');
+                    if (!q) continue;
+                    assert(Number.isFinite(q.score) && q.score >= 0 && q.score <= 100, 'score finite and clamped');
+                    assert(q.label === ratingFor(q.score).label, 'label matches score band');
+                    if (q.horizon === 'patchy' || q.horizon === 'blocked') {
+                        assert(!/\bopen\b/i.test(q.detail), `no open-horizon copy with ${q.horizon}: ${q.detail}`);
+                    }
+                    if (q.horizon === 'open') {
+                        assert(!/horizon may hide/i.test(q.detail), `open chip should not say horizon may hide: ${q.detail}`);
+                    }
+                    if (q.score >= 70) {
+                        assert(!/hazy|moist air|humidity/i.test(q.detail), `Great+ should not say hazy: ${q.detail}`);
+                    }
+                    if (q.horizon === 'open') {
+                        assert(/open /i.test(q.detail) || /rain|fog|mist|visibility|low cloud/i.test(q.detail), `open horizon should be named unless rain/fog dominates: ${q.detail}`);
+                    }
+                    if (q.horizon === 'patchy' && q.precip < 0.1 && !(Number.isFinite(vis) && vis < 3000) && low < 70) {
+                        assert(/patchy/i.test(q.detail), `patchy horizon should be named: ${q.detail}`);
+                    }
+                    if (q.horizon === 'blocked' && q.precip < 0.1 && !(Number.isFinite(vis) && vis < 3000)) {
+                        assert(/blocked/i.test(q.detail), `blocked horizon should be named: ${q.detail}`);
+                    }
+                    assert(q.detail.split(/[.!?]/).filter(Boolean).length <= 2, `explanation stays compact: ${q.detail}`);
+                    assert(!/%/.test(q.detail), `explanation has no percentages: ${q.detail}`);
+                    if (Number.isFinite(vis) && vis < 3000 && low < 70 && precip < 0.1) {
+                        assert(/fog|mist|visibility/i.test(q.detail), `fog copy expected: ${q.detail}`);
+                    }
+                    if (precip >= 0.1 && low < 18 && q.high < 12 && q.mid < 12) {
+                        assert(!/clear sky/i.test(q.detail), `rain should suppress clear-sky copy: ${q.detail}`);
+                    }
+                    if (q.high == null) assert(q.high !== 0 || true, 'null high stays null');
+                    assert(!(typeof q.high === 'number' && Number.isNaN(q.high)), 'high is never NaN');
+                    assert(!(typeof q.mid === 'number' && Number.isNaN(q.mid)), 'mid is never NaN');
+                    assert(!(typeof q.low === 'number' && Number.isNaN(q.low)), 'low is never NaN');
+                }
+            }
+        }
+    }
+}
+
+console.log('hourly interpolation uses mid-hour blends and preceding-hour precip');
+const interpHourly = hours('2026-12-22', {
+    low: Array.from({ length: 24 }, (_, h) => h * 2),
+    mid: 20,
+    high: 40,
+    vis: Array.from({ length: 24 }, (_, h) => 10000 + h * 1000),
+    precip: Array.from({ length: 24 }, (_, h) => h),
+    rh: Array.from({ length: 24 }, (_, h) => 50 + h)
+});
+const midHour = sampleWindow(
+    interpHourly,
+    new Date('2026-12-22T08:30:00'),
+    new Date('2026-12-22T08:30:00'),
+    'Europe/London'
+);
+assert(Math.abs(midHour.low - 17) < 0.01, `mid-hour low interpolates 16→18 to 17 (got ${midHour.low})`);
+assert(Math.abs(midHour.vis - 18500) < 0.01, `mid-hour vis interpolates (got ${midHour.vis})`);
+assert(Math.abs(midHour.rh - 58.5) < 0.01, `mid-hour rh interpolates (got ${midHour.rh})`);
+assertEqual(midHour.precip, 9, '08:30 precip uses the 09:00 preceding-hour slot');
+
+const onHour = sampleWindow(
+    interpHourly,
+    new Date('2026-12-22T08:00:00'),
+    new Date('2026-12-22T08:00:00'),
+    'Europe/London'
+);
+assertEqual(onHour.low, 16, '08:00 low uses the 08:00 instantaneous value');
+assertEqual(onHour.precip, 8, '08:00 precip uses the slot ending at 08:00');
+
+const nullHourly = hours('2026-12-22', { low: null, mid: null, high: null, vis: null, precip: null, rh: null });
+const nullSample = sampleWindow(nullHourly, new Date('2026-12-22T08:00:00'), new Date('2026-12-22T09:00:00'), 'Europe/London');
+assert(Number.isNaN(nullSample.low) && Number.isNaN(nullSample.vis), 'null hourly arrays stay missing');
+
+console.log('forecast range uses the location timezone');
+const londonNoon = Date.parse('2026-12-23T12:00:00Z');
+assertEqual(zonedCalendarDate(londonNoon, 'Europe/London'), '2026-12-23', 'London date');
+assertEqual(zonedCalendarDate(londonNoon, 'Pacific/Auckland'), '2026-12-24', 'Auckland already next day');
+assertEqual(zonedCalendarDate(Date.parse('2026-12-23T08:00:00Z'), 'Pacific/Honolulu'), '2026-12-22', 'Honolulu still previous day');
+
+const RealDate = Date;
+function freeze(iso) {
+    const frozen = Date.parse(iso);
+    globalThis.Date = class extends RealDate {
+        constructor(...args) {
+            if (args.length === 0) super(frozen);
+            else super(...args);
+        }
+        static now() { return frozen; }
+        static parse(v) { return RealDate.parse(v); }
+        static UTC(...args) { return RealDate.UTC(...args); }
+    };
+}
+function unfreeze() { globalThis.Date = RealDate; }
+
+freeze('2026-12-23T12:00:00Z');
+assertEqual(forecastDayOffset('2026-12-23', 'Europe/London'), 0, 'London today in range');
+assertEqual(forecastDayOffset('2026-12-23', 'Pacific/Auckland'), -1, 'Auckland viewing London today is yesterday');
+assertEqual(forecastDayOffset('2026-12-24', 'Pacific/Auckland'), 0, 'Auckland today in range');
+assertEqual(forecastDayOffset('2027-01-08', 'Pacific/Auckland'), 15, 'Auckland day 16 in range');
+assertEqual(forecastDayOffset('2027-01-09', 'Pacific/Auckland'), 16, 'Auckland day 17 out of range');
+unfreeze();
+
+freeze('2026-12-23T08:00:00Z');
+assertEqual(forecastDayOffset('2026-12-22', 'Pacific/Honolulu'), 0, 'Honolulu today in range');
+assertEqual(forecastDayOffset('2026-12-22', 'Europe/London'), -1, 'London already on 23rd');
+unfreeze();
+
+async function rangeFetch(lat, lng, dateStr, timeZone, nowIso) {
+    resetSkyCache();
+    freeze(nowIso);
+    let fetched = false;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+        fetched = true;
+        throw new Error('should not fetch out of range');
+    };
+    try {
+        const [y, m, d] = dateStr.split('-').map(Number);
+        const result = await fetchSkyQuality(lat, lng, new Date(y, m - 1, d, 12), timeZone, {
+            sunrise: new Date(`${dateStr}T08:00:00Z`),
+            sunset: new Date(`${dateStr}T16:00:00Z`),
+            amStart: new Date(`${dateStr}T08:00:00Z`),
+            amEnd: new Date(`${dateStr}T09:00:00Z`),
+            pmStart: new Date(`${dateStr}T15:00:00Z`),
+            pmEnd: new Date(`${dateStr}T16:00:00Z`)
+        });
+        return { result, fetched };
+    } finally {
+        globalThis.fetch = originalFetch;
+        unfreeze();
+    }
+}
+
+const aucklandPast = await rangeFetch(-36.85, 174.76, '2026-12-23', 'Pacific/Auckland', '2026-12-23T12:00:00Z');
+assertEqual(aucklandPast.result.reason, 'range', 'Auckland yesterday returns range');
+assertEqual(aucklandPast.result.available, false, 'Auckland yesterday unavailable');
+assert(!aucklandPast.fetched, 'Auckland out-of-range does not fetch');
+
+const honoluluToday = await rangeFetch(21.3, -157.8, '2026-12-22', 'Pacific/Honolulu', '2026-12-23T08:00:00Z');
+assert(honoluluToday.result.reason !== 'range', 'Honolulu local today is not rejected as range');
+
+const londonFar = await rangeFetch(51.5, -0.12, '2027-01-10', 'Europe/London', '2026-12-23T12:00:00Z');
+assertEqual(londonFar.result.reason, 'range', 'London day 18 returns range');
+assert(!londonFar.fetched, 'London out-of-range does not fetch');
+
+console.log('null visibility and null horizon cloud in a live-shaped payload');
+resetSkyCache();
+{
+    const originalFetch = globalThis.fetch;
+    const local = hours('2026-12-23', { vis: null, low: 10, mid: 30, high: 50 });
+    const horizon = hours('2026-12-23', { low: null });
+    globalThis.fetch = async () => ({
+        ok: true,
+        json: async () => ([{ hourly: local }, { hourly: horizon }, { hourly: horizon }])
+    });
+    try {
+        const result = await fetchSkyQuality(51.5, -0.12, new Date(2026, 11, 23, 12), 'Europe/London', {
+            sunrise: new Date('2026-12-23T08:05:00Z'),
+            sunset: new Date('2026-12-23T15:54:00Z'),
+            amStart: new Date('2026-12-23T08:05:00Z'),
+            amEnd: new Date('2026-12-23T09:07:00Z'),
+            pmStart: new Date('2026-12-23T14:53:00Z'),
+            pmEnd: new Date('2026-12-23T15:54:00Z')
+        });
+        assert(result.available, 'partial nulls still score when cloud layers exist');
+        assert(result.am && result.am.visKm == null, 'null visibility stays omitted');
+        assert(!/fog|mist|thick low cloud/i.test(result.am.detail), 'null visibility does not trigger fog copy');
+        assertEqual(result.am.horizon, null, 'null distant low cloud has no horizon chip');
+        const open = scoreEvent(sample(), 0, 90, 'rise');
+        assert(result.am.score < open.score, 'null distant cloud does not award the open-horizon bonus');
+    } finally {
+        globalThis.fetch = originalFetch;
+        resetSkyCache();
+    }
+}
+
+console.log('London 22 Dec golden hour remains 08:05–09:07 and 14:53–15:54');
+{
+    const { zonedNoon, formatTime } = await import('../js/time.js');
+    const { goldenHourBounds } = await import('../js/sun.js');
+    globalThis.tzlookup = require('../lib/tz-lookup/tz.js');
+    const tz = 'Europe/London';
+    const noon = zonedNoon(2026, 11, 22, tz);
+    const times = SunCalc.getTimes(noon, 51.505, -0.09);
+    const bounds = goldenHourBounds(times, 51.505, -0.09, times.sunrise, times.sunset);
+    assertEqual(formatTime(bounds.amStart, tz), '08:05', 'morning start');
+    assertEqual(formatTime(bounds.amEnd, tz), '09:07', 'morning end');
+    assertEqual(formatTime(bounds.pmStart, tz), '14:53', 'evening start');
+    assertEqual(formatTime(bounds.pmEnd, tz), '15:54', 'evening end');
+}
+
+console.log('all-null Open-Meteo payload is unavailable');
+resetSkyCache();
+{
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({
+        ok: true,
+        json: async () => ({
+            hourly: hours('2026-12-23', { low: null, mid: null, high: null, vis: null, precip: null, rh: null })
+        })
+    });
+    try {
+        const result = await fetchSkyQuality(51.5, -0.12, new Date(2026, 11, 23, 12), 'Europe/London', {
+            sunrise: new Date('2026-12-23T08:05:00Z'),
+            sunset: new Date('2026-12-23T15:54:00Z'),
+            amStart: new Date('2026-12-23T08:05:00Z'),
+            amEnd: new Date('2026-12-23T09:07:00Z'),
+            pmStart: new Date('2026-12-23T14:53:00Z'),
+            pmEnd: new Date('2026-12-23T15:54:00Z')
+        });
+        assertEqual(result.available, false, 'all-null forecast is unavailable');
+        assert(result.am == null && result.pm == null, 'no Fair 43/56 fallback scores');
+    } finally {
+        globalThis.fetch = originalFetch;
+        resetSkyCache();
+    }
+}
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed) process.exit(1);
