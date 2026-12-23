@@ -3061,6 +3061,7 @@ function setWeatherPanel(open, returnFocus) {
         renderWeatherPanel();
     }
     panel.hidden = !open;
+    document.documentElement.classList.toggle('weather-open', open);
     btn.setAttribute('aria-expanded', String(open));
     if (open) el('weatherClose').focus({ preventScroll: true });
     else if (returnFocus) btn.focus({ preventScroll: true });

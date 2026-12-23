@@ -70,7 +70,7 @@
   --gap: 16px;
   --ctl: 46px;
   --stack-gap: 8px;
-  --stack-h: calc(4 * var(--ctl) + 4 * var(--stack-gap));
+  --stack-h: calc(3 * var(--ctl) + 3 * var(--stack-gap));
   --dock-h: 140px;
   --dock-w: min(560px, calc(100vw - 2 * var(--gap) - var(--safe-l) - var(--safe-r)));
   --dock-left: calc(50% - var(--dock-w) / 2 + (var(--safe-l) - var(--safe-r)) / 2);
@@ -656,7 +656,7 @@ a.menu-item { text-decoration: none; }
 .consent-banner a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .consent-banner {
   position: fixed; z-index: 510; left: var(--dock-left); width: var(--dock-w);
-  bottom: calc(var(--dock-h) + 52px);
+  bottom: calc(var(--dock-h) + var(--ctl) + 16px);
   padding: 14px 16px 16px; border-radius: 24px;
   opacity: 0; visibility: hidden; pointer-events: none;
   transform: translateY(8px) scale(0.98);
@@ -668,7 +668,7 @@ a.menu-item { text-decoration: none; }
 .consent-text a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; border-radius: 3px; text-shadow: inherit; }
 .consent-text a:hover { color: var(--text); }
 .consent-actions { display: flex; gap: 8px; margin-top: 12px; }
-@media (min-width: 1200px) and (min-height: 500px) { .consent-banner { bottom: calc(var(--dock-h) + 8px); } }
+@media (min-width: 1200px) and (min-height: 500px) { .consent-banner { bottom: calc(var(--dock-h) + var(--ctl) + 16px); } }
 .leaflet-container { font-family: var(--font); background: transparent; }
 .leaflet-tile-pane { filter: var(--map-filter); }
 .leaflet-labels-pane { opacity: var(--label-opacity); filter: brightness(var(--label-brightness)); }
@@ -683,7 +683,14 @@ a.menu-item { text-decoration: none; }
 .sun-rays[data-on="rise"] .sun-ray--rise .sun-ray-grow, .sun-rays[data-on="set"] .sun-ray--set .sun-ray-grow, .sun-rays[data-on="live"] .sun-ray--live .sun-ray-grow { transform: scaleX(1); opacity: 1; }
 .sky-glow { position: fixed; inset: 0; z-index: 420; pointer-events: none; opacity: 0; transition: opacity 0.45s ease, background 0.45s ease; }
 .dock-handle { display: none; width: 42px; height: 5px; margin: 2px auto 8px; border-radius: 99px; background: rgb(var(--ink-rgb) / 0.22); }
-.weather-wrap { position: relative; flex: none; width: var(--ctl); height: var(--ctl); }
+.weather-wrap {
+  position: fixed; z-index: 505;
+  right: calc(100vw - var(--dock-left) - var(--dock-w));
+  bottom: calc(var(--dock-h) + 8px);
+  width: var(--ctl); height: var(--ctl);
+  pointer-events: none;
+}
+.weather-wrap > * { pointer-events: auto; }
 .weather-btn { text-shadow: none; }
 .score-ring { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .score-ring-track, .score-ring-arc { fill: none; stroke-width: 2.55; }
@@ -704,22 +711,28 @@ a.menu-item { text-decoration: none; }
 .score-ring-num.is-wide { font-size: 11px; letter-spacing: -0.05em; }
 .score-ring-num.is-fallback { font-size: 16px; font-weight: 600; letter-spacing: 0; color: var(--text-2); }
 .weather-panel {
-  position: absolute; z-index: 4; top: calc(100% + 8px); right: 0;
-  width: min(336px, calc(100vw - 2 * var(--gap) - var(--safe-l) - var(--safe-r)));
-  max-height: min(70vh, 540px); overflow-y: auto;
-  padding: 14px 16px 16px; border-radius: 24px;
-  background: linear-gradient(rgb(var(--glass-rgb) / 0.92), rgb(var(--glass-rgb) / 0.92));
-  text-shadow: none; color: var(--text);
-  transform-origin: 100% 0; animation: menuIn 0.4s var(--spring) both;
+  position: absolute; z-index: 4; right: 0; bottom: calc(100% + 10px); top: auto;
+  width: min(400px, var(--dock-w));
+  max-height: min(68vh, calc(100dvh - var(--dock-h) - var(--ctl) - 2 * var(--gap) - var(--safe-t) - var(--safe-b)));
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  padding: 8px 12px 14px; border-radius: 32px;
+  color: var(--text);
+  transform-origin: 100% 100%; animation: weatherIn 0.4s var(--spring) both;
 }
+.weather-panel::-webkit-scrollbar { display: none; }
 .weather-panel[hidden] { display: none; }
-.weather-head { display: flex; align-items: center; gap: 8px; }
+@keyframes weatherIn { from { opacity: 0; transform: translateY(8px) scale(0.96); } to { opacity: 1; transform: none; } }
+.weather-handle { width: 42px; height: 5px; margin: 2px auto 8px; border-radius: 99px; background: rgb(var(--ink-rgb) / 0.22); }
+.weather-head { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
 .weather-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 700; }
-.weather-body { margin-top: 8px; font-size: 13px; line-height: 1.45; color: var(--text-2); text-shadow: none; }
+.weather-body { margin-top: 8px; font-size: 13px; line-height: 1.45; color: var(--text-2); }
 .weather-body p { margin: 0 0 6px; }
-.weather-src { color: var(--text-3); font-size: 12px; margin: 8px 0 0; }
-.wx-card { padding: 10px 0 12px; border-top: 1px solid var(--hairline); }
-.wx-card:first-child { border-top: 0; padding-top: 2px; }
+.weather-src { color: var(--text-3); font-size: 12px; margin: 10px 4px 0; }
+.wx-card {
+  padding: 12px; margin-top: 8px; border-radius: 24px;
+  background: var(--chip); box-shadow: inset 0 1px 0 var(--chip-edge), inset 0 0 0 1px var(--chip-edge-lo);
+}
+.wx-card:first-child { margin-top: 2px; }
 .wx-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .wx-top h3 { margin: 0; font-size: 13px; font-weight: 700; color: var(--text); }
 .wx-label { font-size: 12px; font-weight: 700; letter-spacing: 0.02em; color: var(--amber-text); }
@@ -738,7 +751,8 @@ a.menu-item { text-decoration: none; }
 .wx-factors { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; list-style: none; }
 .wx-factors li {
   font-size: 11.5px; font-weight: 600; color: var(--text-2);
-  background: var(--chip); border-radius: 999px; padding: 3px 8px;
+  background: var(--chip-2); border-radius: 999px; padding: 4px 9px;
+  box-shadow: inset 0 1px 0 var(--chip-edge), inset 0 0 0 1px var(--chip-edge-lo);
 }
 .spots-panel { padding: 2px 0 6px; }
 .spots-empty { margin: 6px 12px; font-size: 13px; color: var(--text-3); }
@@ -762,7 +776,10 @@ a.menu-item { text-decoration: none; }
 .leaflet-popup-tip { background: rgb(var(--glass-rgb) / calc(var(--glass-opacity) * 1.1)); box-shadow: none; }
 .leaflet-popup-content { margin: 12px 16px; font-size: 14px; }
 .leaflet-container a.leaflet-popup-close-button { color: var(--text-2); }
-@media (max-width: 719px) { .is-searching .tools { opacity: 0; visibility: hidden; } }
+@media (max-width: 719px) { .is-searching .tools, .is-searching .weather-wrap { opacity: 0; visibility: hidden; } }
+@media (max-width: 899px) {
+  .weather-open .tools { opacity: 0; visibility: hidden; pointer-events: none; }
+}
 @media (pointer: coarse), (max-width: 599px) { .menu-zoom { display: none; } }
 @media (min-width: 1200px) and (min-height: 500px) {
   .attrib { left: calc(var(--safe-l) + 4px); bottom: calc(var(--safe-b) + 4px); }
@@ -780,6 +797,7 @@ a.menu-item { text-decoration: none; }
 }
 @media (max-width: 359px) {
   .dock { padding: 8px; border-radius: 28px; }
+  .weather-panel { border-radius: 28px; }
   .datepill-btn { padding: 0 4px; font-size: 15px; gap: 5px; }
   .mini { padding: 8px 10px; gap: 0; }
   .mini-ic { display: none; }
@@ -792,6 +810,7 @@ a.menu-item { text-decoration: none; }
     --dock-left: calc(var(--safe-l) + var(--gap));
   }
   .dock { padding: 8px; border-radius: 28px; }
+  .weather-panel { border-radius: 28px; width: min(316px, var(--dock-w)); }
   .dock-row { margin-top: 6px; }
   .datepill-btn { padding: 0 6px; gap: 6px; font-size: 15px; }
   .mini { padding: 6px 10px 6px 6px; gap: 7px; }
@@ -811,7 +830,7 @@ a.menu-item { text-decoration: none; }
 .support-prompt {
   --sp-x: -50%; --sp-dy: -8px;
   position: fixed; z-index: 470; left: 50%; right: auto; bottom: auto;
-  top: calc(var(--safe-t) + var(--gap) + 4 * var(--ctl) + 3 * var(--stack-gap) + 8px);
+  top: calc(var(--safe-t) + var(--gap) + 3 * var(--ctl) + 2 * var(--stack-gap) + 8px);
   width: min(360px, calc(100vw - 2 * var(--gap) - var(--safe-l) - var(--safe-r)));
   opacity: 0; visibility: hidden; pointer-events: none;
   transform: translate(var(--sp-x), var(--sp-dy)) scale(0.97);
@@ -828,7 +847,7 @@ a.menu-item { text-decoration: none; }
 .sp-later:hover { background: var(--chip-hover); }
 @media (min-width: 720px) { .support-prompt { top: calc(var(--safe-t) + var(--gap) + var(--ctl) + 14px); } }
 @media (min-width: 1300px) and (min-height: 500px), (max-height: 479px) and (min-width: 700px) {
-  .support-prompt { --sp-x: 0px; --sp-dy: 8px; left: auto; top: auto; right: calc(var(--safe-r) + var(--gap)); bottom: calc(var(--safe-b) + var(--gap)); }
+  .support-prompt { --sp-x: 0px; --sp-dy: 8px; left: auto; top: auto; right: calc(100vw - var(--dock-left) - var(--dock-w)); bottom: calc(var(--dock-h) + var(--ctl) + 16px); }
 }
 @media (max-height: 640px) {
   .support-prompt, .support-panel { --sp-pad: 16px; --sp-btn: 40px; }
@@ -897,12 +916,12 @@ a.menu-item { text-decoration: none; }
   :root { --glass-bg: var(--glass-solid); --text-3: var(--text-2); --edge-lo: var(--edge-hi); --text-halo: none; }
 }
 @media (hover: none) and (pointer: coarse) {
-  html, body, #app, #map, .leaflet-container, .leaflet-pane, .sun-arrows, .sun-rays, .dock, .tools, .consent-banner, .support-prompt, .support-panel, .tour-card, button, .ctl, .mini, .menu-item {
+  html, body, #app, #map, .leaflet-container, .leaflet-pane, .sun-arrows, .sun-rays, .dock, .tools, .weather-wrap, .consent-banner, .support-prompt, .support-panel, .tour-card, button, .ctl, .mini, .menu-item {
     -webkit-user-select: none; user-select: none;
     -webkit-touch-callout: none;
     -webkit-tap-highlight-color: transparent;
   }
-  .sun-arrows, .sun-chevron-hit, .mini, .dock button, .tools .ctl, .menu-item, .tour-card button, .search-toggle { touch-action: manipulation; }
+  .sun-arrows, .sun-chevron-hit, .mini, .dock button, .tools .ctl, .weather-btn, .menu-item, .tour-card button, .search-toggle { touch-action: manipulation; }
   .sun-chevron-hit, .sun-arrows * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   input, textarea, [contenteditable="true"], [contenteditable=""] {
     -webkit-user-select: text; user-select: text;
