@@ -16,6 +16,7 @@ const PRECACHE_OWN = [
   "/js/time.js",
   "/js/sun.js",
   "/js/weather.js",
+  "/js/terrain.js",
   "/js/spots.js",
   "/js/recent.js",
   "/suncalc.js",

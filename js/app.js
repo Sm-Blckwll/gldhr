@@ -1,6 +1,7 @@
 import { getTimeZone, zonedNoon, formatTime, placeTodayParts as zonedTodayParts, sameZonedDay } from './time.js';
 import { asDate, apparentAltitude, bearingAt, directionText as sunDirectionText, goldenHourBounds } from './sun.js';
 import { fetchSkyQuality, ratingFor, skyTeaser, SKY_TTL_MS } from './weather.js';
+import { applyTerrainBounds, bearingsForSunWindows, loadHorizonProfile } from './terrain.js';
 import { readSpots, saveSpot, removeSpot, isSaved } from './spots.js';
 import { readRecent, pushRecent } from './recent.js';
 
@@ -250,10 +251,12 @@ const lgMissing = new Set();
 function previewWindow(kind) {
     if (!sunInfo || sunInfo.state !== 'normal') return null;
     if (kind === 'day') {
-        const start = sunInfo.sunrise, end = sunInfo.sunset;
+        const start = sunInfo.astroSunrise || sunInfo.sunrise, end = sunInfo.astroSunset || sunInfo.sunset;
         if (!start || !end || end.getTime() <= start.getTime()) return null;
         return { start: start.getTime(), end: end.getTime() };
     }
+    if (kind === 'rise' && sunInfo.terrain && sunInfo.terrain.am && sunInfo.terrain.am.blocked) return null;
+    if (kind === 'set' && sunInfo.terrain && sunInfo.terrain.pm && sunInfo.terrain.pm.blocked) return null;
     const start = kind === 'rise' ? sunInfo.amStart : sunInfo.pmStart;
     const end = kind === 'rise' ? sunInfo.amEnd : sunInfo.pmEnd;
     if (!start || !end || end.getTime() <= start.getTime()) return null;
@@ -1514,6 +1517,105 @@ function setState(state) {
     refs.notice.hidden = state === 'normal';
 }
 
+function setWindowTimes(fromEl, toEl, from, to, blocked) {
+    const dash = fromEl.parentElement && fromEl.parentElement.querySelector('.dash');
+    if (blocked) {
+        setText(fromEl, 'Behind ridge');
+        setText(toEl, '');
+        if (dash) dash.hidden = true;
+        return;
+    }
+    if (dash) dash.hidden = false;
+    setText(fromEl, from);
+    setText(toEl, to);
+}
+
+function renderSunWindows(info, timeZone) {
+    const amBlocked = !!(info.terrain && info.terrain.am && info.terrain.am.blocked);
+    const pmBlocked = !!(info.terrain && info.terrain.pm && info.terrain.pm.blocked);
+    const amFrom = amBlocked ? 'Behind ridge' : formatTime(info.amStart, timeZone);
+    const amTo = amBlocked ? '' : formatTime(info.amEnd, timeZone);
+    const pmFrom = pmBlocked ? 'Behind ridge' : formatTime(info.pmStart, timeZone);
+    const pmTo = pmBlocked ? '' : formatTime(info.pmEnd, timeZone);
+    info.amFrom = amFrom;
+    info.amTo = amTo;
+    info.pmFrom = pmFrom;
+    info.pmTo = pmTo;
+
+    const changedAm = refs.amFrom.textContent !== amFrom || refs.amTo.textContent !== amTo;
+    const changedPm = refs.pmFrom.textContent !== pmFrom || refs.pmTo.textContent !== pmTo;
+    setWindowTimes(refs.amFrom, refs.amTo, amFrom, amTo, amBlocked);
+    setWindowTimes(refs.pmFrom, refs.pmTo, pmFrom, pmTo, pmBlocked);
+    refs.miniAm.classList.toggle('is-blocked', amBlocked);
+    refs.miniPm.classList.toggle('is-blocked', pmBlocked);
+    refs.miniAm.setAttribute('aria-label', amBlocked ? 'Morning golden hour blocked by terrain' : 'Morning golden hour');
+    refs.miniPm.setAttribute('aria-label', pmBlocked ? 'Evening golden hour blocked by terrain' : 'Evening golden hour');
+    info.changedAm = changedAm;
+    info.changedPm = changedPm;
+
+    const riseBlocked = !!(info.terrain && info.terrain.available && !info.terrain.localSunrise);
+    const setBlocked = !!(info.terrain && info.terrain.available && !info.terrain.localSunset);
+    setText(refs.sunriseTime, riseBlocked ? 'Behind ridge' : formatTime(info.sunrise, timeZone));
+    setText(refs.sunsetTime, setBlocked ? 'Behind ridge' : formatTime(info.sunset, timeZone));
+    const riseDir = directionText(info.astroSunrise || info.sunrise, info.lat, info.lng);
+    const setDir = directionText(info.astroSunset || info.sunset, info.lat, info.lng);
+    setDirText(refs.sunriseDir, riseDir);
+    setDirText(refs.sunsetDir, setDir);
+
+    return [amFrom, amTo, pmFrom, pmTo, timeZone, info.allDay ? 'all' : 'gh', amBlocked ? 'amb' : 'amo', pmBlocked ? 'pmb' : 'pmo'].join('|');
+}
+
+let terrainSeq = 0;
+
+async function scheduleTerrain() {
+    const seq = ++terrainSeq;
+    if (!sunInfo || sunInfo.state !== 'normal') {
+        scheduleSky();
+        return;
+    }
+    const { lat, lng, astroSunrise, astroSunset, astro, timeZone } = sunInfo;
+    scheduleSky();
+    try {
+        const bearings = bearingsForSunWindows(astroSunrise, astroSunset, lat, lng);
+        const profile = await loadHorizonProfile(lat, lng, bearings);
+        if (seq !== terrainSeq || !sunInfo || sunInfo.lat !== lat || sunInfo.lng !== lng) return;
+        const adjusted = applyTerrainBounds({
+            sunrise: astroSunrise,
+            sunset: astroSunset,
+            amStart: astro.amStart,
+            amEnd: astro.amEnd,
+            pmStart: astro.pmStart,
+            pmEnd: astro.pmEnd,
+            noon: astro.noon
+        }, lat, lng, profile);
+        sunInfo.terrain = adjusted;
+        if (adjusted.available) {
+            sunInfo.amStart = adjusted.amStart;
+            sunInfo.amEnd = adjusted.amEnd;
+            sunInfo.pmStart = adjusted.pmStart;
+            sunInfo.pmEnd = adjusted.pmEnd;
+            sunInfo.sunrise = adjusted.localSunrise || astroSunrise;
+            sunInfo.sunset = adjusted.localSunset || astroSunset;
+        }
+        const signature = renderSunWindows(sunInfo, timeZone);
+        if (signature !== lastSignature) {
+            if (sunInfo.changedAm) pop(refs.miniAm);
+            if (sunInfo.changedPm) pop(refs.miniPm);
+        }
+        drawArc();
+        updateNow();
+        syncGoldenPreview();
+        scheduleSky();
+        if (signature !== lastSignature) {
+            lastSignature = signature;
+            announce(`${timeZone.replace(/_/g, ' ')}, ${formatDateLabel(date)}. ${windowAnnounce('Morning', sunInfo.amFrom, sunInfo.amTo)}. ${windowAnnounce('Evening', sunInfo.pmFrom, sunInfo.pmTo)}.`);
+        }
+    } catch (e) {
+        if (seq !== terrainSeq) return;
+        scheduleSky();
+    }
+}
+
 function calculateGoldenHour(latlng) {
     const { lat, lng } = latlng;
     const { timeZone, times } = getSunTimes(lat, lng);
@@ -1555,47 +1657,37 @@ function calculateGoldenHour(latlng) {
     } else {
         setState('normal');
         const bounds = goldenHourBounds(times, lat, lng, sunrise, sunset);
-        const amFrom = formatTime(bounds.amStart, timeZone);
-        const amTo = formatTime(bounds.amEnd, timeZone);
-        const pmFrom = formatTime(bounds.pmStart, timeZone);
-        const pmTo = formatTime(bounds.pmEnd, timeZone);
-        signature = [amFrom, amTo, pmFrom, pmTo, timeZone, bounds.allDay ? 'all' : 'gh'].join('|');
-
-        const changedAm = refs.amFrom.textContent !== amFrom || refs.amTo.textContent !== amTo;
-        const changedPm = refs.pmFrom.textContent !== pmFrom || refs.pmTo.textContent !== pmTo;
-        setText(refs.amFrom, amFrom); setText(refs.amTo, amTo);
-        setText(refs.pmFrom, pmFrom); setText(refs.pmTo, pmTo);
-                setText(refs.sunriseTime, formatTime(sunrise, timeZone));
-        setText(refs.sunsetTime, formatTime(sunset, timeZone));
-        const riseDir = directionText(sunrise, lat, lng);
-        const setDir = directionText(sunset, lat, lng);
-        setDirText(refs.sunriseDir, riseDir);
-        setDirText(refs.sunsetDir, setDir);
-
-        if (signature !== lastSignature) {
-            if (changedAm) pop(refs.miniAm);
-            if (changedPm) pop(refs.miniPm);
-        }
         sunInfo = {
             state: 'normal', timeZone, lat, lng, sunrise, sunset,
+            astroSunrise: sunrise, astroSunset: sunset,
             amStart: bounds.amStart, amEnd: bounds.amEnd, pmStart: bounds.pmStart, pmEnd: bounds.pmEnd,
-            amFrom, amTo, pmFrom, pmTo, allDay: bounds.allDay
+            astro: bounds, allDay: bounds.allDay, noon: bounds.noon, terrain: null
         };
+        signature = renderSunWindows(sunInfo, timeZone);
+        if (signature !== lastSignature) {
+            if (sunInfo.changedAm) pop(refs.miniAm);
+            if (sunInfo.changedPm) pop(refs.miniPm);
+        }
     }
 
     drawArc();
     updateNow();
     syncGoldenPreview();
-    scheduleSky();
+    scheduleTerrain();
 
     if (signature !== lastSignature) {
         lastSignature = signature;
         if (dock.dataset.state === 'normal') {
-            announce(`${timeZone.replace(/_/g, ' ')}, ${formatDateLabel(date)}. Morning golden hour ${refs.amFrom.textContent} to ${refs.amTo.textContent}. Evening golden hour ${refs.pmFrom.textContent} to ${refs.pmTo.textContent}.`);
+            announce(`${timeZone.replace(/_/g, ' ')}, ${formatDateLabel(date)}. ${windowAnnounce('Morning', sunInfo.amFrom, sunInfo.amTo)}. ${windowAnnounce('Evening', sunInfo.pmFrom, sunInfo.pmTo)}.`);
         } else {
             announce(`${timeZone.replace(/_/g, ' ')}, ${formatDateLabel(date)}. ${refs.noticeTitle.textContent}. ${refs.noticeText.textContent}`);
         }
     }
+}
+
+function windowAnnounce(label, from, to) {
+    if (!to) return `${label} golden hour ${from}`;
+    return `${label} golden hour ${from} to ${to}`;
 }
 
 function pop(node) {
@@ -1613,14 +1705,14 @@ function nowFor(info, nowMs) {
     if (!info || info.state !== 'normal') return out;
     const sameDay = sameZonedDay(nowMs, info.timeZone, date);
     if (!sameDay) return out;
-    const sr = info.sunrise.getTime();
-    const ss = info.sunset.getTime();
+    const sr = (info.astroSunrise || info.sunrise).getTime();
+    const ss = (info.astroSunset || info.sunset).getTime();
     const nowMin = minuteOf(nowMs);
     const am0 = minuteOf(info.amStart.getTime()), am1 = minuteOf(info.amEnd.getTime());
     const pm0 = minuteOf(info.pmStart.getTime()), pm1 = minuteOf(info.pmEnd.getTime());
     out.frac = (nowMs >= sr && nowMs <= ss) ? (nowMs - sr) / (ss - sr) : null;
-    if (nowMin >= am0 && nowMin < am1) out.now = 'am';
-    else if (nowMin >= pm0 && nowMin < pm1) out.now = 'pm';
+    if (am1 > am0 && nowMin >= am0 && nowMin < am1) out.now = 'am';
+    else if (pm1 > pm0 && nowMin >= pm0 && nowMin < pm1) out.now = 'pm';
     return out;
 }
 
@@ -1662,13 +1754,19 @@ function clearArc() {
 }
 function drawArc() {
     if (!sunInfo || sunInfo.state !== 'normal') { clearArc(); return; }
-    const day = sunInfo.sunset.getTime() - sunInfo.sunrise.getTime();
-    const amG = Math.min(0.5, Math.max(0, (sunInfo.amEnd.getTime() - sunInfo.sunrise.getTime()) / day));
-    const pmG = Math.min(0.5, Math.max(0, (sunInfo.sunset.getTime() - sunInfo.pmStart.getTime()) / day));
+    const sr = (sunInfo.astroSunrise || sunInfo.sunrise).getTime();
+    const ss = (sunInfo.astroSunset || sunInfo.sunset).getTime();
+    const day = ss - sr;
+    const amBlocked = !!(sunInfo.terrain && sunInfo.terrain.am && sunInfo.terrain.am.blocked);
+    const pmBlocked = !!(sunInfo.terrain && sunInfo.terrain.pm && sunInfo.terrain.pm.blocked);
+    const am0 = Math.min(1, Math.max(0, (sunInfo.amStart.getTime() - sr) / day));
+    const am1 = Math.min(1, Math.max(0, (sunInfo.amEnd.getTime() - sr) / day));
+    const pm0 = Math.min(1, Math.max(0, (sunInfo.pmStart.getTime() - sr) / day));
+    const pm1 = Math.min(1, Math.max(0, (sunInfo.pmEnd.getTime() - sr) / day));
     const p0 = arcPt(0);
     const p1 = arcPt(1);
-    const am = arcPath(0, amG);
-    const pm = arcPath(1 - pmG, 1);
+    const am = !amBlocked && am1 > am0 + 0.002 ? arcPath(am0, am1) : '';
+    const pm = !pmBlocked && pm1 > pm0 + 0.002 ? arcPath(pm0, pm1) : '';
     arcEl.innerHTML =
         '<defs>' +
         '<linearGradient id="arcGold" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffd46b"/><stop offset="1" stop-color="#f5a00b"/></linearGradient>' +
@@ -1682,22 +1780,24 @@ function drawArc() {
         `<circle cx="${p1[0].toFixed(1)}" cy="${ARC.hy}" r="38" fill="url(#arcEnd)"/></g>` +
         `<line class="arc-horizon" x1="0" y1="${ARC.hy}" x2="312" y2="${ARC.hy}"/>` +
         `<path class="arc-base" d="${arcPath(0, 1)}"/>` +
-        `<g mask="url(#arcAbove)"><g filter="url(#arcBlur)"><path class="arc-glow" d="${am}"/><path class="arc-glow" d="${pm}"/></g></g>` +
-        `<path class="arc-gold arc-gold-am" d="${am}"/><path class="arc-gold arc-gold-pm" d="${pm}"/>` +
+        `<g mask="url(#arcAbove)"><g filter="url(#arcBlur)">${am ? `<path class="arc-glow" d="${am}"/>` : ''}${pm ? `<path class="arc-glow" d="${pm}"/>` : ''}</g></g>` +
+        `${am ? `<path class="arc-gold arc-gold-am" d="${am}"/>` : ''}${pm ? `<path class="arc-gold arc-gold-pm" d="${pm}"/>` : ''}` +
+        `${amBlocked ? `<text class="arc-block" x="28" y="148">Behind ridge</text>` : ''}` +
+        `${pmBlocked ? `<text class="arc-block" x="284" y="148" text-anchor="end">Behind ridge</text>` : ''}` +
         '<g id="arcNow" style="display:none"><circle class="arc-now-halo" r="18"/><circle class="arc-now-dot" r="6.5"/></g>' +
         '<g id="arcPv" style="display:none"><circle class="arc-now-halo" r="18"/><circle class="arc-pv-dot" r="7"/></g>';
     arcNow = arcEl.querySelector('#arcNow');
     arcPv = arcEl.querySelector('#arcPv');
     placePreviewDot();
     arcEl.setAttribute('aria-label',
-        `Sun path. Sunrise ${refs.sunriseTime.textContent}, morning golden hour ${sunInfo.amFrom} to ${sunInfo.amTo}, ` +
-        `evening golden hour ${sunInfo.pmFrom} to ${sunInfo.pmTo}, sunset ${refs.sunsetTime.textContent}.`);
+        `Sun path. Sunrise ${refs.sunriseTime.textContent}, ${windowAnnounce('morning', sunInfo.amFrom, sunInfo.amTo)}, ` +
+        `${windowAnnounce('evening', sunInfo.pmFrom, sunInfo.pmTo)}, sunset ${refs.sunsetTime.textContent}.`);
 }
 function placePreviewDot() {
     if (!arcPv) return;
     const t = preview ? previewTime() : null;
     if (t === null || !sunInfo || sunInfo.state !== 'normal') { arcPv.style.display = 'none'; return; }
-    const sr = sunInfo.sunrise.getTime(), ss = sunInfo.sunset.getTime();
+    const sr = (sunInfo.astroSunrise || sunInfo.sunrise).getTime(), ss = (sunInfo.astroSunset || sunInfo.sunset).getTime();
     const p = arcPt(Math.min(1, Math.max(0, (t - sr) / (ss - sr))));
     arcPv.setAttribute('transform', `translate(${p[0].toFixed(1)} ${p[1].toFixed(1)})`);
     arcPv.style.display = '';

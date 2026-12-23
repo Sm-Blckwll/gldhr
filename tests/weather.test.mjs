@@ -389,5 +389,22 @@ resetSkyCache();
     }
 }
 
+console.log('terrain occlusion adjusts Golden Light scores without percentages');
+{
+    const open = scoreEvent(sample(), 10, 128, 'rise');
+    const shortened = scoreEvent(sample(), 10, 128, 'rise', {
+        available: true, blocked: false, shortened: true, horizonAngle: 3.4, minutes: 28, astroMinutes: 62
+    });
+    const blocked = scoreEvent(sample({ low: 5, mid: 18, high: 48, vis: 22000, rh: 52 }), 8, 232, 'set', {
+        available: true, blocked: true, shortened: false, horizonAngle: 18, minutes: 0, astroMinutes: 61
+    });
+    assert(shortened.score < open.score, 'partial terrain trims the score');
+    assert(blocked.score < 50, `blocked terrain stays below Good (got ${blocked.score})`);
+    assert(ratingFor(blocked.score).label !== 'Great' && ratingFor(blocked.score).label !== 'Epic', 'blocked terrain is never Great or Epic');
+    assert(/ridge/i.test(blocked.detail), `blocked copy names the ridge: ${blocked.detail}`);
+    assert(/ridge/i.test(shortened.detail), `shortened copy names the ridge: ${shortened.detail}`);
+    assert(!/%/.test(blocked.detail) && !/%/.test(shortened.detail), 'terrain scoring copy has no percentages');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

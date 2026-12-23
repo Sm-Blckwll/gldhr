@@ -5,8 +5,11 @@ export const SKY_TTL_MS = 30 * 60 * 1000;
 const HORIZON_KM = 70;
 const CARDINALS = ['northern', 'north-eastern', 'eastern', 'south-eastern', 'southern', 'south-western', 'western', 'north-western'];
 
-function cacheKey(lat, lng, dateStr) {
-    return lat.toFixed(2) + ',' + lng.toFixed(2) + ',' + dateStr;
+function cacheKey(lat, lng, dateStr, terrain) {
+    const t = terrain
+        ? `${terrain.am && terrain.am.blocked ? 1 : 0}${terrain.pm && terrain.pm.blocked ? 1 : 0}:${Math.round((terrain.am && terrain.am.minutes) || 0)}:${Math.round((terrain.pm && terrain.pm.minutes) || 0)}`
+        : 'na';
+    return lat.toFixed(2) + ',' + lng.toFixed(2) + ',' + dateStr + ',' + t;
 }
 
 function isoDate(date) {
@@ -288,8 +291,17 @@ function cloudTeaser(q) {
 /** One-line British English takeaway for the collapsed score pill. */
 export function skyTeaser(q) {
     if (!q) return '';
+    const terrain = q.terrain;
+    if (terrain && terrain.blocked) {
+        const ridge = terrain.kind === 'rise' ? 'eastern ridge' : 'western ridge';
+        return `Behind the ${ridge}`;
+    }
     const cloud = cloudTeaser(q);
     const dir = SHORT_DIR[q.horizonDir] || '';
+    if (terrain && terrain.shortened) {
+        const ridge = terrain.kind === 'rise' ? 'eastern ridge' : 'western ridge';
+        return `${cloud}, ${ridge} cuts it short`;
+    }
     if (!q.horizon) return cloud;
     const horizon = dir ? `${q.horizon} ${dir} horizon` : `${q.horizon} horizon`;
     return `${cloud}, ${horizon}`;
@@ -308,7 +320,50 @@ function horizonPhrase(status, dir) {
     return '';
 }
 
-function explain(sample, horizonLow, bearing, kind, score) {
+function terrainLostFraction(terrain) {
+    if (!terrain || terrain.available === false) return 0;
+    if (terrain.blocked || !(terrain.minutes > 0)) return 1;
+    const astro = Number.isFinite(terrain.astroMinutes) ? terrain.astroMinutes : 0;
+    if (!(astro > 0)) return terrain.blocked ? 1 : 0;
+    return clamp(1 - terrain.minutes / astro, 0, 1);
+}
+
+function applyTerrainScore(score, sample, terrain) {
+    if (!terrain || terrain.available === false) return score;
+    const lost = terrainLostFraction(terrain);
+    if (lost <= 0.02 && !(terrain.horizonAngle >= FLAT_TERRAIN_DEG)) return score;
+    const high = Number.isFinite(sample.high) ? sample.high : 0;
+    const mid = Number.isFinite(sample.mid) ? sample.mid : 0;
+    const canvas = (high >= 25 && high <= 75) || (mid >= 15 && mid <= 55);
+    const penalty = lost * 24 + Math.max(0, (Number.isFinite(terrain.horizonAngle) ? terrain.horizonAngle : 0) - 0.55) * 0.9;
+    let next = score - penalty;
+    if (terrain.blocked || lost >= 0.92 || (Number.isFinite(terrain.horizonAngle) && terrain.horizonAngle >= 6 && lost >= 0.9)) {
+        const cap = canvas ? 46 : 38;
+        const blockedScore = Math.min(next, cap);
+        const t = terrain.blocked || lost >= 0.995 ? 1 : clamp((Math.max(lost, 0.92) - 0.92) / 0.08, 0, 1);
+        next = lerp(next, blockedScore, t);
+    }
+    if (terrain.blocked || lost >= 0.98) next = Math.min(next, 49);
+    return next;
+}
+
+const FLAT_TERRAIN_DEG = 0.55;
+
+function terrainLead(terrain, kind) {
+    if (!terrain || terrain.available === false) return '';
+    const ridge = kind === 'rise' ? 'eastern' : 'western';
+    if (terrain.blocked || terrainLostFraction(terrain) >= 0.98) {
+        return `A steep ${ridge} ridge blocks direct golden-hour sun`;
+    }
+    if (terrain.shortened || terrainLostFraction(terrain) > 0.08) {
+        return kind === 'rise'
+            ? `A steep ${ridge} ridge delays direct morning light`
+            : `A steep ${ridge} ridge cuts sunset short`;
+    }
+    return '';
+}
+
+function explain(sample, horizonLow, bearing, kind, score, terrain) {
     const low = Number.isFinite(sample.low) ? sample.low : 0;
     const mid = Number.isFinite(sample.mid) ? sample.mid : 0;
     const high = Number.isFinite(sample.high) ? sample.high : 0;
@@ -325,68 +380,68 @@ function explain(sample, horizonLow, bearing, kind, score) {
     const haze = score < 70 && ((rhN != null && rhN > 88) || (Number.isFinite(visKm) && visKm < 8));
     const crisp = Number.isFinite(visKm) && visKm >= 15 && !(rhN != null && rhN > 70);
     const dryAir = crisp || (Number.isFinite(visKm) && visKm >= 10 && rhN != null && rhN <= 65);
+    const ridge = terrainLead(terrain, kind);
 
+    if (ridge && (terrain.blocked || terrainLostFraction(terrain) >= 0.98)) {
+        const canvasBit = canvas ? ' High cloud may still catch a little indirect colour.' : '';
+        return `${ridge}.${canvasBit}`.trim();
+    }
+
+    let sky;
     if (precip >= 0.4 && !(precip < 1 && horizonOpen && canvas && low < 45)) {
-        return hz
+        sky = hz
             ? `Rain is likely to wash out the colour over ${hz}.`
             : 'Rain is likely to wash out the colour.';
-    }
-    if (precip >= 0.1 && horizonOpen && canvas && low < 45) {
-        return `Light showers, but broken upper cloud may still catch colour over ${hz}.`;
-    }
-    if (precip >= 0.1) {
-        return hz
+    } else if (precip >= 0.1 && horizonOpen && canvas && low < 45) {
+        sky = `Light showers, but broken upper cloud may still catch colour over ${hz}.`;
+    } else if (precip >= 0.1) {
+        sky = hz
             ? `Light rain is likely to mute the colour, with ${hz}.`
             : 'Light rain is likely to mute the colour.';
-    }
-    if (Number.isFinite(visKm) && visKm < 3 && low < 70) {
-        return hz
+    } else if (Number.isFinite(visKm) && visKm < 3 && low < 70) {
+        sky = hz
             ? `Fog or mist is likely to hide ${hz}, with poor visibility.`
             : 'Fog or mist is likely to hide the horizon, with poor visibility.';
-    }
-    if (low >= 70 || (Number.isFinite(visKm) && visKm < 3)) {
-        return hz
+    } else if (low >= 70 || (Number.isFinite(visKm) && visKm < 3)) {
+        sky = hz
             ? `Thick low cloud and ${hz} are likely to hide the sun.`
             : 'Thick low cloud likely to block the horizon.';
-    }
-    if (status === 'blocked') {
+    } else if (status === 'blocked') {
         let line = low >= 40
             ? `Heavy low cloud and ${hz} are likely to hide the sun`
             : `Low cloud on ${hz} may hide the sun`;
         if (haze) line += ', with damp, hazy air dulling any glow';
-        return line + '.';
-    }
-    if (haze) {
+        sky = line + '.';
+    } else if (haze) {
         const cloudBit = canvas
             ? (high >= 25 && high <= 75 && mid >= 15 ? 'Patchy high and mid cloud' : high >= 25 && high <= 75 ? 'Patchy high cloud' : 'Patchy mid cloud')
             : cloudless ? 'A clear sky' : 'Broken cloud';
         const hzBit = hz ? ` with ${hz}` : '';
         const moist = rhN != null && rhN > 88 ? 'moist air' : 'hazy air';
-        return `${cloudBit}${hzBit}, though ${moist} will soften the reds and golds.`;
-    }
-    if (canvas && low < 40 && horizonOpen) {
+        sky = `${cloudBit}${hzBit}, though ${moist} will soften the reds and golds.`;
+    } else if (canvas && low < 40 && horizonOpen) {
         const cloud = high >= 25 && high <= 75 ? 'Broken high cloud' : 'Broken mid cloud';
         const air = dryAir ? ', with clear, dry air for vivid reds and golds' : '';
-        return `${cloud} to catch warm colour over ${hz}${air}.`;
-    }
-    if (canvas && low < 40 && status === 'patchy') {
+        sky = `${cloud} to catch warm colour over ${hz}${air}.`;
+    } else if (canvas && low < 40 && status === 'patchy') {
         const cloud = high >= 25 && high <= 75 ? 'High cloud' : 'Mid cloud';
-        return `${cloud} may still catch colour, though ${hz} is uneven.`;
-    }
-    if (cloudless) {
+        sky = `${cloud} may still catch colour, though ${hz} is uneven.`;
+    } else if (cloudless) {
         const hzBit = hz ? ` with ${hz}` : '';
         const air = crisp ? ' and crisp visibility' : '';
-        return `Clear sky${hzBit}${air} — clean golden light, though softer colour without high cloud.`;
+        sky = `Clear sky${hzBit}${air} — clean golden light, though softer colour without high cloud.`;
+    } else {
+        const hzBit = hz ? ` over ${hz}` : '';
+        sky = `Broken cloud${hzBit}: colour may flare in gaps, then fade.`;
     }
-    const hzBit = hz ? ` over ${hz}` : '';
-    return `Broken cloud${hzBit}: colour may flare in gaps, then fade.`;
+    return ridge ? `${ridge}. ${sky}` : sky;
 }
 
 /**
  * Photographer's model: mid and high cloud paint the colour,
  * low cloud and a blocked horizon kill it, clean dry air keeps it vivid.
  */
-export function scoreEvent(sample, horizonLow, bearing, kind) {
+export function scoreEvent(sample, horizonLow, bearing, kind, terrain) {
     if (!sampleHasCore(sample)) return null;
     const visKm = Number.isFinite(sample.vis) ? sample.vis / 1000 : NaN;
     const low = sample.low;
@@ -412,14 +467,26 @@ export function scoreEvent(sample, horizonLow, bearing, kind) {
     score = Math.min(score, localLowCap(low));
     score = Math.min(score, fogLowCap(low, visKm));
     score = Math.min(score, horizonCap(horizonLow));
+    score = applyTerrainScore(score, sample, terrain);
+    if (terrain && (terrain.blocked || terrainLostFraction(terrain) >= 0.98)) {
+        score = Math.min(score, 49);
+    }
     score = Math.round(clamp(score, 0, 100));
 
     const rating = ratingFor(score);
+    const terrainInfo = terrain && terrain.available !== false ? {
+        blocked: !!(terrain.blocked || terrainLostFraction(terrain) >= 0.98),
+        shortened: !!(terrain.shortened || (terrainLostFraction(terrain) > 0.08 && terrainLostFraction(terrain) < 0.98)),
+        horizonAngle: Number.isFinite(terrain.horizonAngle) ? Math.round(terrain.horizonAngle * 10) / 10 : null,
+        minutes: Number.isFinite(terrain.minutes) ? Math.round(terrain.minutes) : null,
+        kind
+    } : null;
     return {
         score,
         grade: rating.grade,
         label: rating.label,
-        detail: explain(sample, horizonLow, bearing, kind, score),
+        detail: explain(sample, horizonLow, bearing, kind, score, terrain),
+        terrain: terrainInfo,
         low: Number.isFinite(low) ? Math.round(low) : null,
         mid: Number.isFinite(mid) ? Math.round(mid) : null,
         high: Number.isFinite(high) ? Math.round(high) : null,
@@ -466,7 +533,7 @@ export function resetSkyCache() {
 
 export async function fetchSkyQuality(lat, lng, date, timeZone, windows) {
     const dateStr = selectedDateStr(date);
-    const key = cacheKey(lat, lng, dateStr);
+    const key = cacheKey(lat, lng, dateStr, windows && windows.terrain);
     const hit = CACHE.get(key);
     if (hit && Date.now() - hit.at < SKY_TTL_MS) return hit.value;
 
@@ -489,8 +556,8 @@ export async function fetchSkyQuality(lat, lng, date, timeZone, windows) {
         const pmLocal = sampleWindow(localHourly, pmWin.start, pmWin.end, timeZone);
         const amHor = riseHourly ? sampleWindow(riseHourly, amWin.start, amWin.end, timeZone) : null;
         const pmHor = setHourly ? sampleWindow(setHourly, pmWin.start, pmWin.end, timeZone) : null;
-        const am = scoreEvent(amLocal, amHor ? amHor.low : NaN, riseBearing, 'rise');
-        const pm = scoreEvent(pmLocal, pmHor ? pmHor.low : NaN, setBearing, 'set');
+        const am = scoreEvent(amLocal, amHor ? amHor.low : NaN, riseBearing, 'rise', windows.terrain && windows.terrain.am);
+        const pm = scoreEvent(pmLocal, pmHor ? pmHor.low : NaN, setBearing, 'set', windows.terrain && windows.terrain.pm);
         return { available: !!(am || pm), am, pm, source: 'Open-Meteo', horizon: !!(amHor || pmHor) };
     };
 
