@@ -28,6 +28,9 @@
   --amber-2: #ffc247;
   --amber-rgb: 245 160 11;
   --amber-text: #8a4e00;
+  --gold-hi: #ffd46b;
+  --gold: #f5a00b;
+  --wx-rating: #8a4e00;
   --on-amber: #2a1700;
   --night-shade: 0.66;
   --night-rgb: 6 12 34;
@@ -91,6 +94,7 @@
     --accent: #a3caff;
     --focus: #8fc0ff;
     --amber-text: #ffc45c;
+    --wx-rating: #ffd46b;
 
     --glass-rgb: 34 38 52;
     --solid-rgb: 30 34 46;
@@ -713,7 +717,7 @@ a.menu-item { text-decoration: none; }
 .wx-card + .wx-card { border-top: 1px solid var(--hairline); }
 .wx-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .wx-top h3 { margin: 0; font-size: 13px; font-weight: 700; color: var(--text); }
-.wx-label { font-size: 12px; font-weight: 700; letter-spacing: 0.02em; color: var(--amber-text); }
+.wx-label { font-size: 12px; font-weight: 700; letter-spacing: 0.02em; color: var(--wx-rating); }
 .wx-label[data-grade="poor"] { color: var(--text-3); }
 .wx-label[data-grade="fair"] { color: var(--text-2); }
 .wx-score { margin: 8px 0 10px; display: flex; align-items: baseline; gap: 6px; color: var(--text); }
@@ -722,7 +726,7 @@ a.menu-item { text-decoration: none; }
 .wx-meter { height: 8px; border-radius: 99px; background: var(--chip-2); overflow: hidden; }
 .wx-meter-fill {
   display: block; height: 100%; width: var(--wx, 0%); border-radius: inherit;
-  background: linear-gradient(90deg, #c4512a, #f08a1a 42%, #ffd27a);
+  background: linear-gradient(90deg, var(--gold-hi), var(--gold));
   transition: width 0.45s var(--ease);
 }
 .weather-body .wx-why { margin: 14px 0 0; line-height: 1.5; color: var(--text-2); }
