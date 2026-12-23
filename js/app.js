@@ -1,6 +1,6 @@
 import { getTimeZone, zonedNoon, formatTime, placeTodayParts as zonedTodayParts, sameZonedDay } from './time.js';
 import { asDate, apparentAltitude, bearingAt, directionText as sunDirectionText, goldenHourBounds } from './sun.js';
-import { fetchSkyQuality, ratingFor, SKY_TTL_MS } from './weather.js';
+import { fetchSkyQuality, ratingFor, skyTeaser, SKY_TTL_MS } from './weather.js';
 import { readSpots, saveSpot, removeSpot, isSaved } from './spots.js';
 import { readRecent, pushRecent } from './recent.js';
 
@@ -2095,10 +2095,14 @@ function dockIsExpanded() {
 }
 function expandBtnLabel() {
     if (dockIsExpanded()) return 'Hide details';
-    const score = bestSkyScore(skyState);
-    if (score == null) return 'Expand details';
-    const rating = ratingFor(score);
-    return `Expand details — Golden light score: ${score}, ${rating.label}`;
+    const best = bestSkyWindow(skyState);
+    if (!best) return 'Expand details';
+    const rating = ratingFor(best.q.score);
+    const windowName = best.kind === 'rise' ? 'sunrise' : 'sunset';
+    const teaser = skyTeaser(best.q);
+    return teaser
+        ? `Expand details — ${rating.label} ${windowName}, ${best.q.score}. ${teaser}`
+        : `Expand details — ${rating.label} ${windowName}, ${best.q.score}`;
 }
 function setDockExpanded(open) {
     dock.dataset.expanded = String(open);
@@ -2962,20 +2966,48 @@ function placeDayKey() {
 }
 
 function bestSkyScore(sky) {
+    const best = bestSkyWindow(sky);
+    return best ? best.q.score : null;
+}
+
+function bestSkyWindow(sky) {
     if (!sky || !sky.available) return null;
-    const scores = [sky.am, sky.pm]
-        .filter(q => q && Number.isFinite(q.score))
-        .map(q => q.score);
-    return scores.length ? Math.max(...scores) : null;
+    const am = sky.am && Number.isFinite(sky.am.score) ? { kind: 'rise', q: sky.am } : null;
+    const pm = sky.pm && Number.isFinite(sky.pm.score) ? { kind: 'set', q: sky.pm } : null;
+    if (am && pm) {
+        if (pm.q.score > am.q.score) return pm;
+        if (am.q.score > pm.q.score) return am;
+        if (sunInfo && sunInfo.amEnd && Date.now() > sunInfo.amEnd.getTime()) return pm;
+        return am;
+    }
+    return pm || am;
+}
+
+function scorePillCopy() {
+    if (!skyState) return { title: 'Scoring sky', teaser: 'Checking sunrise and sunset' };
+    if (skyState.available) {
+        const best = bestSkyWindow(skyState);
+        if (!best) return { title: 'Score unavailable', teaser: 'Golden hour times still work' };
+        const windowName = best.kind === 'rise' ? 'sunrise' : 'sunset';
+        return {
+            title: `${ratingFor(best.q.score).label} ${windowName}`,
+            teaser: skyTeaser(best.q) || 'Sky forecast for this window'
+        };
+    }
+    if (skyState.reason === 'range') return { title: 'Forecast later', teaser: 'Scores cover the next 16 days' };
+    if (skyState.reason === 'none') return { title: 'No golden hour', teaser: 'No sunrise or sunset here today' };
+    return { title: 'Forecast unavailable', teaser: 'Golden hour times still work' };
 }
 
 function updateScoreRing() {
     const btn = el('expandBtn');
     const num = el('weatherScore');
     const ratingEl = el('scoreRating');
+    const teaserEl = el('scoreTeaser');
     const arc = btn && btn.querySelector('.score-ring-arc');
     if (!btn || !num || !arc) return;
     const score = bestSkyScore(skyState);
+    const copy = scorePillCopy();
     if (score == null) {
         btn.dataset.score = '';
         num.textContent = '–';
@@ -2983,7 +3015,6 @@ function updateScoreRing() {
         num.classList.remove('is-wide');
         arc.style.strokeDashoffset = String(SCORE_RING_C);
         arc.style.opacity = '0';
-        if (ratingEl) ratingEl.textContent = 'Score';
     } else {
         btn.dataset.score = String(score);
         num.textContent = String(score);
@@ -2991,8 +3022,9 @@ function updateScoreRing() {
         num.classList.toggle('is-wide', score >= 100);
         arc.style.strokeDashoffset = String(SCORE_RING_C * (1 - score / 100));
         arc.style.opacity = score > 0 ? '1' : '0';
-        if (ratingEl) ratingEl.textContent = ratingFor(score).label;
     }
+    if (ratingEl) ratingEl.textContent = copy.title;
+    if (teaserEl) teaserEl.textContent = copy.teaser;
     const label = expandBtnLabel();
     btn.setAttribute('aria-label', label);
     btn.title = label;
