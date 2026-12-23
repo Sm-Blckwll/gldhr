@@ -270,10 +270,6 @@ function sampleHasCore(sample) {
         .some(v => Number.isFinite(v));
 }
 
-function pctLabel(n) {
-    return Number.isFinite(n) ? Math.round(n) : null;
-}
-
 function horizonPhrase(status, dir) {
     if (status === 'open') return `an open ${dir} horizon`;
     if (status === 'patchy') return `a patchy ${dir} horizon`;
@@ -294,9 +290,6 @@ function explain(sample, horizonLow, bearing, kind, score) {
     const status = horizonStatus(horizonLow);
     const horizonOpen = status === 'open';
     const hz = horizonPhrase(status, dir);
-    const highN = pctLabel(high);
-    const midN = pctLabel(mid);
-    const lowN = pctLabel(low);
     const rhN = Number.isFinite(rh) ? Math.round(rh) : null;
     const haze = score < 70 && ((rhN != null && rhN > 88) || (Number.isFinite(visKm) && visKm < 8));
     const crisp = Number.isFinite(visKm) && visKm >= 15 && !(rhN != null && rhN > 70);
@@ -316,44 +309,37 @@ function explain(sample, horizonLow, bearing, kind, score) {
             : 'Light rain is likely to mute the colour.';
     }
     if (Number.isFinite(visKm) && visKm < 3 && low < 70) {
-        const visBit = `visibility down to ${visKm.toFixed(1)} km`;
         return hz
-            ? `Fog or mist is likely to hide ${hz}, with ${visBit}.`
-            : `Fog or mist is likely to hide the horizon, with ${visBit}.`;
+            ? `Fog or mist is likely to hide ${hz}, with poor visibility.`
+            : 'Fog or mist is likely to hide the horizon, with poor visibility.';
     }
     if (low >= 70 || (Number.isFinite(visKm) && visKm < 3)) {
         return hz
-            ? `Thick low cloud (${lowN}%) and ${hz} are likely to hide the sun.`
+            ? `Thick low cloud and ${hz} are likely to hide the sun.`
             : 'Thick low cloud likely to block the horizon.';
     }
     if (status === 'blocked') {
-        let line = low >= 40 && lowN != null
-            ? `Heavy low cloud (${lowN}%) and ${hz} are likely to hide the sun`
+        let line = low >= 40
+            ? `Heavy low cloud and ${hz} are likely to hide the sun`
             : `Low cloud on ${hz} may hide the sun`;
-        if (haze) line += rhN != null && rhN > 88
-            ? `, with damp, hazy air (${rhN}% humidity) dulling any glow`
-            : ', with damp, hazy air dulling any glow';
+        if (haze) line += ', with damp, hazy air dulling any glow';
         return line + '.';
     }
     if (haze) {
         const cloudBit = canvas
-            ? (high >= 25 && high <= 75 && mid >= 15 ? 'Patchy high and mid cloud' : high >= 25 && high <= 75 ? `Patchy high cloud (${highN}%)` : `Patchy mid cloud (${midN}%)`)
+            ? (high >= 25 && high <= 75 && mid >= 15 ? 'Patchy high and mid cloud' : high >= 25 && high <= 75 ? 'Patchy high cloud' : 'Patchy mid cloud')
             : cloudless ? 'A clear sky' : 'Broken cloud';
         const hzBit = hz ? ` with ${hz}` : '';
-        const moist = rhN != null && rhN > 88 ? `moist air (${rhN}% humidity)` : 'hazy air';
+        const moist = rhN != null && rhN > 88 ? 'moist air' : 'hazy air';
         return `${cloudBit}${hzBit}, though ${moist} will soften the reds and golds.`;
     }
     if (canvas && low < 40 && horizonOpen) {
-        const cloud = high >= 25 && high <= 75
-            ? `Broken high cloud (${highN}%)`
-            : `Broken mid cloud (${midN}%)`;
+        const cloud = high >= 25 && high <= 75 ? 'Broken high cloud' : 'Broken mid cloud';
         const air = dryAir ? ', with clear, dry air for vivid reds and golds' : '';
         return `${cloud} to catch warm colour over ${hz}${air}.`;
     }
     if (canvas && low < 40 && status === 'patchy') {
-        const cloud = high >= 25 && high <= 75
-            ? `High cloud (${highN}%)`
-            : `Mid cloud (${midN}%)`;
+        const cloud = high >= 25 && high <= 75 ? 'High cloud' : 'Mid cloud';
         return `${cloud} may still catch colour, though ${hz} is uneven.`;
     }
     if (cloudless) {

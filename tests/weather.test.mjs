@@ -157,6 +157,7 @@ assert(!/\bopen\b/i.test(blockedLow.detail), 'blocked copy does not say open');
 const canvasOpen = scoreEvent(sample({ low: 10, mid: 20, high: 45, vis: 20000, rh: 55, precip: 0 }), 10, 270, 'set');
 assert(/high cloud/i.test(canvasOpen.detail), `canvas copy mentions high cloud: ${canvasOpen.detail}`);
 assert(/open western horizon/i.test(canvasOpen.detail), `canvas copy names the open horizon: ${canvasOpen.detail}`);
+assert(!/%/.test(clearOpen.detail) && !/%/.test(blockedLow.detail) && !/%/.test(canvasOpen.detail), 'sample explanations contain no percentages');
 
 console.log('synthetic scenario sweep has no chip/copy/score contradictions');
 const lows = [0, 10, 25, 40, 55, 70, 85, 100];
@@ -192,6 +193,7 @@ for (const low of lows) {
                         assert(/blocked/i.test(q.detail), `blocked horizon should be named: ${q.detail}`);
                     }
                     assert(q.detail.split(/[.!?]/).filter(Boolean).length <= 2, `explanation stays compact: ${q.detail}`);
+                    assert(!/%/.test(q.detail), `explanation has no percentages: ${q.detail}`);
                     if (Number.isFinite(vis) && vis < 3000 && low < 70 && precip < 0.1) {
                         assert(/fog|mist|visibility/i.test(q.detail), `fog copy expected: ${q.detail}`);
                     }

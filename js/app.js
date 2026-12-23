@@ -1379,7 +1379,6 @@ function placeCal() {
 
 function openCal() {
     if (calOpen) return;
-    setWeatherPanel(false, false);
     clearTimeout(calCloseTimer);
     calEl.classList.remove('is-closing');
     calScrim.classList.remove('is-closing');
@@ -2044,7 +2043,6 @@ function openToolsMenu(focus) {
         closeCal(false);
         if (!privacyPanel.hidden) setPrivacyPanel(false, false);
         if (!faqPanel.hidden) setFaqPanel(false, false);
-        setWeatherPanel(false, false);
         toolsMenu.hidden = false;
         toolsBtn.setAttribute('aria-expanded', 'true');
     }
@@ -2078,15 +2076,27 @@ map.on('dragstart', () => closeToolsMenu(false));
 el('menuLocate').addEventListener('click', () => locateBtn.click());
 
 const expandBtn = el('expandBtn');
+function dockIsExpanded() {
+    return dock.dataset.expanded === 'true';
+}
+function expandBtnLabel() {
+    if (dockIsExpanded()) return 'Hide details';
+    const score = bestSkyScore(skyState);
+    if (score == null) return 'Expand details';
+    const rating = ratingFor(score);
+    return `Expand details — Golden light score: ${score} (${rating.label})`;
+}
 function setDockExpanded(open) {
     dock.dataset.expanded = String(open);
     expandBtn.setAttribute('aria-expanded', String(open));
-    const label = open ? 'Hide the sun path' : 'Show the sun path';
+    const label = expandBtnLabel();
     expandBtn.setAttribute('aria-label', label);
     expandBtn.title = label;
+    if (open) renderWeatherPanel();
 }
 expandBtn.addEventListener('click', () => setDockExpanded(dock.dataset.expanded !== 'true'));
-setDockExpanded(false);
+dock.dataset.expanded = 'false';
+expandBtn.setAttribute('aria-expanded', 'false');
 
 const attrib = el('attribution');
 const attribToggle = el('attribToggle');
@@ -2399,7 +2409,7 @@ function supportCollides() {
     const hit = (b, pad) => b && b.width > 0 && b.height > 0 && !(b.right + pad <= r.left || b.left - pad >= r.right || b.bottom + pad <= r.top || b.top - pad >= r.bottom);
     const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
     if (hit({ left: cx, right: cx, top: cy, bottom: cy, width: 1, height: 1 }, 28)) return true;
-    return ['dock', 'searchToggle', 'toolsBtn', 'locateBtn', 'weatherBtn', 'shareFab', 'attribToggle'].some(id => hit(el(id).getBoundingClientRect(), 4));
+    return ['dock', 'searchToggle', 'toolsBtn', 'locateBtn', 'expandBtn', 'shareFab', 'attribToggle'].some(id => hit(el(id).getBoundingClientRect(), 4));
 }
 function supportSchedule() {
     if (sShown || sTimer || !sStarted || !supportEligible()) return;
@@ -2946,7 +2956,7 @@ function bestSkyScore(sky) {
 }
 
 function updateScoreRing() {
-    const btn = el('weatherBtn');
+    const btn = el('expandBtn');
     const num = el('weatherScore');
     const arc = btn && btn.querySelector('.score-ring-arc');
     if (!btn || !num || !arc) return;
@@ -2958,35 +2968,28 @@ function updateScoreRing() {
         num.classList.remove('is-wide');
         arc.style.strokeDashoffset = String(SCORE_RING_C);
         arc.style.opacity = '0';
-        if (!weatherPanelOpen()) {
-            btn.setAttribute('aria-label', 'Golden light forecast');
-            btn.title = 'Golden light forecast';
-        }
-        return;
+    } else {
+        btn.dataset.score = String(score);
+        num.textContent = String(score);
+        num.classList.remove('is-fallback');
+        num.classList.toggle('is-wide', score >= 100);
+        arc.style.strokeDashoffset = String(SCORE_RING_C * (1 - score / 100));
+        arc.style.opacity = score > 0 ? '1' : '0';
     }
-    const rating = ratingFor(score);
-    const label = `Golden light score: ${score} (${rating.label})`;
-    btn.dataset.score = String(score);
-    num.textContent = String(score);
-    num.classList.remove('is-fallback');
-    num.classList.toggle('is-wide', score >= 100);
-    arc.style.strokeDashoffset = String(SCORE_RING_C * (1 - score / 100));
-    arc.style.opacity = score > 0 ? '1' : '0';
-    if (!weatherPanelOpen()) {
-        btn.setAttribute('aria-label', label);
-        btn.title = label;
-    }
+    const label = expandBtnLabel();
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
 }
 
 function scheduleSky() {
     const seq = ++skySeq;
     skyState = null;
     updateScoreRing();
-    if (weatherPanelOpen()) renderWeatherPanel();
+    renderWeatherPanel();
     if (!sunInfo || sunInfo.state !== 'normal') {
         skyState = { available: false, reason: 'none' };
         updateScoreRing();
-        if (weatherPanelOpen()) renderWeatherPanel();
+        renderWeatherPanel();
         return;
     }
     fetchSkyQuality(sunInfo.lat, sunInfo.lng, date, sunInfo.timeZone, sunInfo).then(sky => {
@@ -2995,7 +2998,7 @@ function scheduleSky() {
         skyFetchedAt = Date.now();
         skyFetchedPlaceDay = placeDayKey();
         updateScoreRing();
-        if (weatherPanelOpen()) renderWeatherPanel();
+        renderWeatherPanel();
     });
 }
 
@@ -3033,35 +3036,7 @@ function renderWeatherPanel() {
     body.innerHTML = '<p>The sky forecast is unavailable right now. Golden hour times still work offline.</p>';
 }
 
-const weatherPanelOpen = () => {
-    const panel = el('weatherPanel');
-    return panel && !panel.hidden;
-};
-
-function setWeatherPanel(open, returnFocus) {
-    const panel = el('weatherPanel');
-    const btn = el('weatherBtn');
-    if (!panel || !btn) return;
-    if (open) {
-        closeToolsMenu(false);
-        closeCal(false);
-        if (!privacyPanel.hidden) setPrivacyPanel(false, false);
-        if (!faqPanel.hidden) setFaqPanel(false, false);
-        renderWeatherPanel();
-    }
-    panel.hidden = !open;
-    document.documentElement.classList.toggle('weather-open', open);
-    btn.classList.toggle('is-close', open);
-    btn.setAttribute('aria-expanded', String(open));
-    if (open) {
-        btn.setAttribute('aria-label', 'Close golden light forecast');
-        btn.title = 'Close golden light forecast';
-        btn.focus({ preventScroll: true });
-    } else {
-        updateScoreRing();
-        if (returnFocus) btn.focus({ preventScroll: true });
-    }
-}
+setDockExpanded(false);
 
 function setDayPreview(f) {
     if (!sunInfo || sunInfo.state !== 'normal') return;
@@ -3298,16 +3273,6 @@ function bindFlagshipFeatures() {
         spotsBtn.setAttribute('aria-expanded', String(open));
         if (open) renderSpotsMenu();
     });
-    const weatherBtn = el('weatherBtn');
-    if (weatherBtn) weatherBtn.addEventListener('click', () => setWeatherPanel(!weatherPanelOpen(), false));
-    document.addEventListener('keydown', e => {
-        if (e.key === 'Escape' && weatherPanelOpen()) { e.preventDefault(); setWeatherPanel(false, true); }
-    });
-    document.addEventListener('pointerdown', e => {
-        const wrap = el('weatherWrap');
-        if (weatherPanelOpen() && wrap && !wrap.contains(e.target)) setWeatherPanel(false, false);
-    });
-    map.on('dragstart', () => { if (weatherPanelOpen()) setWeatherPanel(false, false); });
     map.on('moveend', () => updateSkyGlow());
 }
 
