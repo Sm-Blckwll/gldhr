@@ -329,9 +329,9 @@ function terrainCutsLight(terrain) {
 function distantSkyPhrase(status, dir, terrain) {
     if (!status) return '';
     if (terrainCutsLight(terrain)) {
-        if (status === 'open') return `clearer skies to the ${dir}`;
-        if (status === 'patchy') return `patchy skies to the ${dir}`;
-        return `cloudy skies to the ${dir}`;
+        if (status === 'open') return `clearer ${dir} skies`;
+        if (status === 'patchy') return `patchy ${dir} skies`;
+        return `cloudy ${dir} skies`;
     }
     return horizonPhrase(status, dir);
 }
