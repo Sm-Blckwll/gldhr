@@ -1093,95 +1093,12 @@ el('infoBtn').addEventListener('click', () => setFaqPanel(true, false));
 
 const TOUR_KEY = 'ghm-tour-done';
 const tourCard = el('tourCard');
-const tourRing = el('tourRing');
+const tourScrim = el('tourScrim');
 const tourNext = el('tourNext');
-const tourBack = el('tourBack');
-const tourSkip = el('tourSkip');
-const tourDots = el('tourDots');
-const tourSteps = [
-    { title: 'Pick a spot', gif: '/assets/tour/pick-spot.gif',
-      target: () => document.querySelector('.map-centre'), size: 22, radius: '50%', place: 'below' },
-    { title: 'Search', gif: '/assets/tour/search.gif',
-      target: () => el('searchToggle'), radius: '50%', place: 'below' },
-    { title: 'Golden hour', gif: '/assets/tour/golden-hour.gif',
-      target: () => el('windows'), radius: '24px', place: 'above' },
-    { title: 'Score and calendar', gif: '/assets/tour/score-calendar.gif',
-      target: () => document.querySelector('.dock-row'), radius: '24px', place: 'above' },
-    { title: 'Location and menu', gif: '/assets/tour/menu.gif',
-      target: () => el('tools'), radius: '24px', place: 'below' }
-];
-let tourIdx = 0, tourTimer = null, tourPoll = null, tourReturn = null;
+let tourTimer = null, tourPoll = null, tourReturn = null;
 
 function tourDone() {
     try { return localStorage.getItem(TOUR_KEY) === '1' || localStorage.getItem('ghm-hint-seen') === '1'; } catch (e) { return false; }
-}
-function tourRect(step) {
-    const t = step.target();
-    if (!t) return null;
-    const r = t.getBoundingClientRect();
-    if (step.size) { const h = step.size / 2; return { left: r.left - h, top: r.top - h, width: step.size, height: step.size, right: r.left + h, bottom: r.top + h }; }
-    return r.width > 0 && r.height > 0 ? r : null;
-}
-function tourPlace(instant) {
-    if (!tourOpen) return;
-    const step = tourSteps[tourIdx];
-    const M = 12, GAP = 14, PAD = 6;
-    const vw = document.documentElement.clientWidth, vh = window.innerHeight;
-    const cw = tourCard.offsetWidth, ch = tourCard.offsetHeight;
-    const r = tourRect(step);
-    let left, top;
-    if (r) {
-        const below = r.bottom + PAD + GAP + ch <= vh - M;
-        const above = r.top - PAD - GAP - ch >= M;
-        let useBelow = step.place === 'below';
-        if (useBelow && !below && above) useBelow = false;
-        else if (!useBelow && !above && below) useBelow = true;
-        else if (!below && !above) useBelow = (vh - r.bottom) >= r.top;
-        left = r.left + r.width / 2 - cw / 2;
-        top = useBelow ? r.bottom + PAD + GAP : r.top - PAD - GAP - ch;
-        tourRing.hidden = false;
-        tourRing.style.left = Math.round(r.left - PAD) + 'px';
-        tourRing.style.top = Math.round(r.top - PAD) + 'px';
-        tourRing.style.width = Math.round(r.width + 2 * PAD) + 'px';
-        tourRing.style.height = Math.round(r.height + 2 * PAD) + 'px';
-        tourRing.style.borderRadius = step.radius;
-    } else {
-        tourRing.hidden = true;
-        left = (vw - cw) / 2;
-        top = vh - ch - 140;
-    }
-    left = Math.max(M, Math.min(left, vw - cw - M));
-    const dockEl = document.getElementById('dock');
-    const dockTop = dockEl ? dockEl.getBoundingClientRect().top : vh;
-    const maxTop = Math.min(vh - ch - M, dockTop - ch - 8);
-    top = Math.max(M, Math.min(top, maxTop));
-    if (instant) { tourCard.classList.add('is-placing'); tourRing.classList.add('is-placing'); }
-    tourCard.style.left = Math.round(left) + 'px';
-    tourCard.style.top = Math.round(top) + 'px';
-    if (instant) {
-        void tourCard.offsetWidth;
-        tourCard.classList.remove('is-placing'); tourRing.classList.remove('is-placing');
-    }
-}
-function tourShow(i, instant) {
-    tourIdx = i;
-    const step = tourSteps[i];
-    const last = i === tourSteps.length - 1;
-    el('tourCount').textContent = 'Step ' + (i + 1) + ' of ' + tourSteps.length + '.';
-    el('tourTitle').textContent = step.title;
-    el('tourText').textContent = step.title;
-    const gif = el('tourGif');
-    if (gif) {
-        gif.hidden = !step.gif;
-        gif.alt = step.title;
-        if (step.gif && gif.getAttribute('src') !== step.gif) gif.src = step.gif;
-    }
-    Array.from(tourDots.children).forEach((d, n) => d.classList.toggle('on', n === i));
-    tourBack.hidden = i === 0;
-    tourSkip.hidden = last;
-    tourNext.textContent = last ? 'Done' : 'Next';
-    tourPlace(instant);
-    tourNext.focus({ preventScroll: true });
 }
 function startTour() {
     clearTimeout(tourTimer);
@@ -1195,15 +1112,18 @@ function startTour() {
     tourOpen = true;
     tourReturn = document.activeElement;
     document.documentElement.classList.add('tour-open');
-    tourDots.textContent = '';
-    tourSteps.forEach(() => tourDots.appendChild(document.createElement('i')));
+    if (tourScrim) { tourScrim.hidden = false; }
     tourCard.hidden = false;
-    tourShow(0, true);
-    requestAnimationFrame(() => { tourCard.classList.add('show'); tourRing.classList.add('show'); });
+    const gif = el('tourGif');
+    if (gif && gif.getAttribute('src') !== '/assets/tour/showcase.gif') gif.src = '/assets/tour/showcase.gif';
+    requestAnimationFrame(() => {
+        tourCard.classList.add('show');
+        if (tourScrim) tourScrim.classList.add('show');
+    });
+    tourNext.focus({ preventScroll: true });
     clearInterval(tourPoll);
     tourPoll = setInterval(() => {
-        if (appRoot.classList.contains('is-searching') || menuIsOpen() || calOpen || !privacyPanel.hidden || !faqPanel.hidden) { endTour(false); return; }
-        tourPlace(false);
+        if (appRoot.classList.contains('is-searching') || menuIsOpen() || calOpen || !privacyPanel.hidden || !faqPanel.hidden) endTour(false);
     }, 400);
 }
 function endTour(returnFocus) {
@@ -1214,9 +1134,14 @@ function endTour(returnFocus) {
     try { localStorage.setItem(TOUR_KEY, '1'); } catch (e) { }
     document.documentElement.classList.remove('tour-open');
     tourCard.classList.remove('show');
-    tourRing.classList.remove('show');
+    if (tourScrim) tourScrim.classList.remove('show');
     const hadFocus = tourCard.contains(document.activeElement);
-    setTimeout(() => { if (!tourOpen) { tourCard.hidden = true; tourRing.hidden = true; } }, reducedMotion() ? 0 : 320);
+    setTimeout(() => {
+        if (!tourOpen) {
+            tourCard.hidden = true;
+            if (tourScrim) tourScrim.hidden = true;
+        }
+    }, reducedMotion() ? 0 : 320);
     if ((returnFocus !== false || hadFocus) && tourReturn && tourReturn !== document.body && document.contains(tourReturn) && tourReturn.focus) tourReturn.focus({ preventScroll: true });
     tourReturn = null;
     consentWelcomeClosed();
@@ -1227,23 +1152,17 @@ function maybeStartTour() {
     clearTimeout(tourTimer);
     tourTimer = setTimeout(startTour, reducedMotion() ? 250 : 700);
 }
-tourNext.addEventListener('click', () => { if (tourIdx >= tourSteps.length - 1) endTour(true); else tourShow(tourIdx + 1, false); });
-tourBack.addEventListener('click', () => { if (tourIdx > 0) tourShow(tourIdx - 1, false); });
-tourSkip.addEventListener('click', () => endTour(true));
+tourNext.addEventListener('click', () => endTour(true));
+if (tourScrim) tourScrim.addEventListener('click', () => endTour(true));
 document.addEventListener('keydown', e => {
     if (!tourOpen) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endTour(true); return; }
     if (!tourCard.contains(document.activeElement)) return;
     if (e.key === 'Tab') {
-        const btns = Array.from(tourCard.querySelectorAll('button')).filter(b => !b.hidden);
-        const first = btns[0], lastBtn = btns[btns.length - 1];
-        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); lastBtn.focus(); }
-        else if (!e.shiftKey && document.activeElement === lastBtn) { e.preventDefault(); first.focus(); }
-    } else if (e.key === 'ArrowRight') { e.preventDefault(); tourNext.click(); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); tourBack.click(); }
+        e.preventDefault();
+        tourNext.focus({ preventScroll: true });
+    }
 }, true);
-window.addEventListener('resize', () => tourPlace(true));
-window.addEventListener('orientationchange', () => setTimeout(() => tourPlace(true), 250));
 el('tipsBtn').addEventListener('click', () => { clearTimeout(tourTimer); setTimeout(startTour, 80); });
 
 if ('serviceWorker' in navigator) {
@@ -1913,9 +1832,9 @@ bindRay(el('miniAm'), 'rise');
 bindRay(el('miniPm'), 'set');
 bindPin(el('miniAm'), 'rise');
 bindPin(el('miniPm'), 'set');
-map.on('click', () => {
+map.on('click', e => {
+    if (consumeDockMapDismiss(e)) return;
     if (preview && pinKind) togglePin(pinKind);
-    if (dockIsExpanded()) setDockExpanded(false);
 });
 bindRay(document.querySelector('.arc-end-l'), 'rise');
 bindRay(document.querySelector('.arc-end-r'), 'set');
@@ -2104,13 +2023,109 @@ function expandBtnLabel() {
         ? `Expand details — ${rating.label} ${windowName}, ${best.q.score}. ${teaser}`
         : `Expand details — ${rating.label} ${windowName}, ${best.q.score}`;
 }
-function setDockExpanded(open) {
-    dock.dataset.expanded = String(open);
-    expandBtn.setAttribute('aria-expanded', String(open));
+const detailEl = el('detail');
+let dockAnimTimer = 0;
+let dockDrag = null;
+let mapDismiss = null;
+
+function dockMaxHeightPx() {
+    const max = parseFloat(getComputedStyle(dock).maxHeight);
+    return Number.isFinite(max) ? max : window.innerHeight;
+}
+function detailNaturalHeight() {
+    const inner = detailEl && detailEl.querySelector('.detail-inner');
+    return inner ? inner.scrollHeight : 0;
+}
+function dockChromeHeight() {
+    const detailH = detailEl ? detailEl.getBoundingClientRect().height : 0;
+    return Math.max(0, dock.getBoundingClientRect().height - detailH);
+}
+function detailOpenHeight() {
+    const room = Math.max(0, dockMaxHeightPx() - dockChromeHeight());
+    return Math.min(detailNaturalHeight(), room);
+}
+function setDetailHeight(px, { animate = true } = {}) {
+    if (!detailEl) return;
+    dock.classList.toggle('is-dock-dragging', !animate);
+    detailEl.style.height = Math.max(0, px) + 'px';
+}
+function finishDockAnimation(open) {
+    dock.classList.remove('is-dock-animating', 'is-dock-dragging');
+    if (!detailEl) return;
+    if (open) {
+        const openH = detailOpenHeight();
+        detailEl.style.height = openH + 'px';
+        const needsScroll = detailNaturalHeight() > openH + 1;
+        dock.classList.toggle('is-detail-scroll', needsScroll);
+        if (needsScroll) detailEl.style.height = openH + 'px';
+    } else {
+        dock.classList.remove('is-detail-scroll');
+        detailEl.style.height = '0px';
+    }
+    updateDockHeight();
+}
+function setDockExpanded(open, { animate = true } = {}) {
+    const next = !!open;
+    if (next) renderWeatherPanel();
+    const reduce = reducedMotion() || !animate;
+    const from = detailEl ? detailEl.getBoundingClientRect().height : 0;
+    dock.dataset.expanded = String(next);
+    expandBtn.setAttribute('aria-expanded', String(next));
     const label = expandBtnLabel();
     expandBtn.setAttribute('aria-label', label);
     expandBtn.title = label;
-    if (open) renderWeatherPanel();
+    clearTimeout(dockAnimTimer);
+    if (!detailEl) return;
+    if (reduce) {
+        finishDockAnimation(next);
+        return;
+    }
+    dock.classList.add('is-dock-animating');
+    dock.classList.remove('is-detail-scroll');
+    setDetailHeight(from, { animate: false });
+    void detailEl.offsetHeight;
+    const target = next ? detailOpenHeight() : 0;
+    setDetailHeight(target, { animate: true });
+    dockAnimTimer = setTimeout(() => finishDockAnimation(next), 480);
+}
+function consumeDockMapDismiss(e) {
+    const guard = mapDismiss;
+    mapDismiss = null;
+    if (!guard || !guard.active) return false;
+    if (guard.dragged) return false;
+    if (guard.center) map.setView(guard.center, guard.zoom, { animate: false });
+    if (dockIsExpanded()) setDockExpanded(false);
+    if (e && e.originalEvent) {
+        e.originalEvent.preventDefault?.();
+        e.originalEvent.stopPropagation?.();
+    }
+    return true;
+}
+function bindMapDockDismiss() {
+    const node = map.getContainer();
+    node.addEventListener('pointerdown', e => {
+        if (e.button) return;
+        if (!dockIsExpanded() || (e.target && e.target.closest && e.target.closest('.leaflet-control, a, button'))) { mapDismiss = null; return; }
+        mapDismiss = {
+            active: true,
+            id: e.pointerId,
+            x: e.clientX,
+            y: e.clientY,
+            dragged: false,
+            center: map.getCenter(),
+            zoom: map.getZoom()
+        };
+    }, true);
+    node.addEventListener('pointermove', e => {
+        if (!mapDismiss || e.pointerId !== mapDismiss.id) return;
+        if (Math.hypot(e.clientX - mapDismiss.x, e.clientY - mapDismiss.y) > 10) mapDismiss.dragged = true;
+    }, true);
+    const endGuard = e => {
+        if (!mapDismiss || (e && e.pointerId !== mapDismiss.id)) return;
+        if (mapDismiss.dragged) mapDismiss = null;
+    };
+    node.addEventListener('pointerup', endGuard, true);
+    node.addEventListener('pointercancel', () => { mapDismiss = null; }, true);
 }
 expandBtn.addEventListener('click', () => setDockExpanded(dock.dataset.expanded !== 'true'));
 dock.dataset.expanded = 'false';
@@ -2692,6 +2707,11 @@ function makeGlobe(c, zoom) {
         followGlobe();
     });
     gl.on('click', e => {
+        if (dockIsExpanded()) {
+            setDockExpanded(false);
+            map.fire('click', { latlng: L.latLng(e.lngLat.lat, e.lngLat.lng) });
+            return;
+        }
         gl.easeTo({ center: e.lngLat, duration: reducedMotion() ? 0 : 600 });
         map.fire('click', { latlng: L.latLng(e.lngLat.lat, e.lngLat.lng) });
     });
@@ -3066,26 +3086,37 @@ function weatherCard(name, q) {
 function renderWeatherPanel() {
     const body = el('weatherBody');
     if (!body) return;
+    const syncDock = () => {
+        if (dockIsExpanded() && !dock.classList.contains('is-dock-animating') && !dock.classList.contains('is-dock-dragging')) {
+            finishDockAnimation(true);
+        }
+    };
     if (!skyState) {
         body.innerHTML = '<p>Scoring sunrise and sunset for this place…</p>';
+        syncDock();
         return;
     }
     if (skyState.available) {
         body.innerHTML = weatherCard('Sunrise', skyState.am) + weatherCard('Sunset', skyState.pm);
+        syncDock();
         return;
     }
     if (skyState.reason === 'range') {
         body.innerHTML = '<p>Sunrise and sunset scores are shown for dates within the 16-day forecast.</p>';
+        syncDock();
         return;
     }
     if (skyState.reason === 'none') {
         body.innerHTML = '<p>There is no sunrise or sunset golden hour here on this date.</p>';
+        syncDock();
         return;
     }
     body.innerHTML = '<p>The sky forecast is unavailable right now. Golden hour times still work offline.</p>';
+    syncDock();
 }
 
-setDockExpanded(false);
+if (detailEl) detailEl.style.height = '0px';
+setDockExpanded(false, { animate: false });
 
 function setDayPreview(f) {
     if (!sunInfo || sunInfo.state !== 'normal') return;
@@ -3205,18 +3236,65 @@ function renderSpotsMenu() {
 }
 
 function bindDockSwipe() {
-    let start = null;
+    const canDrag = e => {
+        if (!isMobileLayout()) return false;
+        if (e.target.closest('button, a, input, .mini')) return false;
+        if (e.target.closest('.dock-handle')) return true;
+        if (dockIsExpanded() && detailEl && detailEl.contains(e.target) && detailEl.scrollTop > 0) return false;
+        return true;
+    };
     dock.addEventListener('pointerdown', e => {
-        if (!isMobileLayout() || e.target.closest('button, a, input, .mini, .arc')) return;
-        start = { y: e.clientY, id: e.pointerId };
+        if (!canDrag(e) || e.button) return;
+        const openH = Math.max(detailOpenHeight(), detailNaturalHeight(), 1);
+        dockDrag = {
+            id: e.pointerId,
+            y: e.clientY,
+            startY: e.clientY,
+            startH: detailEl ? detailEl.getBoundingClientRect().height : 0,
+            openH,
+            lastY: e.clientY,
+            lastT: performance.now(),
+            vy: 0,
+            moved: false
+        };
     });
-    dock.addEventListener('pointerup', e => {
-        if (!start || e.pointerId !== start.id) return;
-        const dy = e.clientY - start.y;
-        start = null;
-        if (dy < -36) setDockExpanded(true);
-        else if (dy > 36) setDockExpanded(false);
+    dock.addEventListener('pointermove', e => {
+        if (!dockDrag || e.pointerId !== dockDrag.id) return;
+        const dy = e.clientY - dockDrag.startY;
+        if (!dockDrag.moved && Math.abs(dy) < 6) return;
+        dockDrag.moved = true;
+        dock.setPointerCapture?.(e.pointerId);
+        const now = performance.now();
+        const dt = Math.max(1, now - dockDrag.lastT);
+        dockDrag.vy = (e.clientY - dockDrag.lastY) / dt;
+        dockDrag.lastY = e.clientY;
+        dockDrag.lastT = now;
+        const nextH = Math.max(0, Math.min(dockDrag.openH, dockDrag.startH - dy));
+        if (!dockIsExpanded() && nextH > 0) {
+            dock.dataset.expanded = 'true';
+            expandBtn.setAttribute('aria-expanded', 'true');
+        }
+        dock.classList.add('is-dock-dragging');
+        dock.classList.remove('is-detail-scroll');
+        setDetailHeight(nextH, { animate: false });
+        if (detailEl) detailEl.style.opacity = String(Math.max(0.2, nextH / dockDrag.openH));
+        updateDockHeight();
     });
+    const endDrag = e => {
+        if (!dockDrag || (e && e.pointerId !== dockDrag.id)) return;
+        const drag = dockDrag;
+        dockDrag = null;
+        if (detailEl) detailEl.style.opacity = '';
+        if (!drag.moved) {
+            dock.classList.remove('is-dock-dragging');
+            return;
+        }
+        const h = detailEl ? detailEl.getBoundingClientRect().height : 0;
+        const shouldOpen = drag.vy < -0.35 || (drag.vy <= 0.35 && h > drag.openH * 0.45);
+        setDockExpanded(shouldOpen);
+    };
+    dock.addEventListener('pointerup', endDrag);
+    dock.addEventListener('pointercancel', endDrag);
 }
 
 function bindShortcuts() {
@@ -3271,7 +3349,11 @@ function restoreSharedPreview() {
 function bindFlagshipFeatures() {
     bindArcScrub();
     bindDockSwipe();
+    bindMapDockDismiss();
     bindShortcuts();
+    window.addEventListener('resize', () => {
+        if (dockIsExpanded() && !dock.classList.contains('is-dock-dragging')) finishDockAnimation(true);
+    });
     const saveBtn = el('saveSpotBtn');
     if (saveBtn) saveBtn.addEventListener('click', () => {
         const c = map.getCenter().wrap();

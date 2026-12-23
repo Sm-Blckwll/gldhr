@@ -1,4 +1,4 @@
-name: Update tour GIFs
+name: Update tour GIF
 
 on:
   push:
@@ -36,17 +36,18 @@ jobs:
           npm install playwright
           npx playwright install --with-deps chromium
 
-      - name: Record tour GIFs
+      - name: Record showcase GIF
         run: node scripts/record-tour-gifs.mjs
 
-      - name: Commit updated GIFs
+      - name: Commit updated GIF
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/tour/*.gif
+          git add assets/tour/showcase.gif
+          git add -u assets/tour
           if git diff --cached --quiet; then
-            echo "Tour GIFs are already up to date."
+            echo "Tour GIF is already up to date."
             exit 0
           fi
-          git commit -m "Update first-launch tour GIFs [skip ci]"
+          git commit -m "Update first-launch showcase GIF [skip ci]"
           git push origin HEAD:main
