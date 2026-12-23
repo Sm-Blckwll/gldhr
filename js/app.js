@@ -2937,25 +2937,42 @@ function scheduleSky() {
     });
 }
 
-function weatherRow(name, q) {
+function weatherCard(name, q) {
     if (!q) return '';
-    return `<h3>${name}</h3><p><span class="weather-grade">${q.label}</span>. Low cloud ${q.low}%, mid ${q.mid}%, high ${q.high}%. Visibility ${q.visKm} km.</p><p>${q.detail}</p>`;
+    const vis = q.visKm == null ? '' : `<li>Vis ${q.visKm} km</li>`;
+    const rh = q.rh == null ? '' : `<li>Humidity ${q.rh}%</li>`;
+    const rain = q.precip >= 0.1 ? `<li>Rain ${q.precip} mm</li>` : '';
+    const horizon = q.horizon
+        ? `<li>Horizon ${q.horizon}${q.horizonDir ? ' · ' + q.horizonDir : ''}</li>`
+        : '';
+    return `<article class="wx-card">
+      <header class="wx-top"><h3>${name}</h3><span class="wx-label" data-grade="${q.grade}">${q.label}</span></header>
+      <p class="wx-score"><b>${q.score}</b><span>/ 100</span></p>
+      <div class="wx-meter" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${q.score}" aria-label="${name} quality ${q.score} out of 100, ${q.label}">
+        <span class="wx-meter-fill" style="--wx:${q.score}%"></span>
+      </div>
+      <p class="wx-why">${q.detail}</p>
+      <ul class="wx-factors">
+        <li>High ${q.high}%</li><li>Mid ${q.mid}%</li><li>Low ${q.low}%</li>
+        ${horizon}${vis}${rh}${rain}
+      </ul>
+    </article>`;
 }
 
 function renderWeatherPanel() {
     const body = el('weatherBody');
     if (!body) return;
     if (!skyState) {
-        body.innerHTML = '<p>Checking the sky for this place and date…</p>';
+        body.innerHTML = '<p>Scoring sunrise and sunset for this place…</p>';
         return;
     }
     if (skyState.available) {
-        body.innerHTML = weatherRow('Morning', skyState.am) + weatherRow('Evening', skyState.pm)
-            + '<p class="weather-src">Forecast from Open-Meteo: cloud layers, visibility and precipitation.</p>';
+        body.innerHTML = weatherCard('Sunrise', skyState.am) + weatherCard('Sunset', skyState.pm)
+            + '<p class="weather-src">Open-Meteo forecast: cloud layers, horizon clearance, visibility, humidity and rain.</p>';
         return;
     }
     if (skyState.reason === 'range') {
-        body.innerHTML = '<p>Sky quality is shown for dates within the 16-day forecast.</p>';
+        body.innerHTML = '<p>Sunrise and sunset scores are shown for dates within the 16-day forecast.</p>';
         return;
     }
     if (skyState.reason === 'none') {

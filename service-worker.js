@@ -1,4 +1,4 @@
-const CACHE = "pwabuilder-GHM-v4.3.1";
+const CACHE = "pwabuilder-GHM-v4.3.2";
 const ASSET_CACHE = CACHE + "-assets";
 const TILE_CACHE = CACHE + "-tiles";
 const TILE_MAX = 1500;
