@@ -3,6 +3,7 @@ import {
     numAt,
     sampleWindow,
     scoreEvent,
+    skyTeaser,
     ratingFor,
     horizonStatus,
     fetchSkyQuality,
@@ -402,7 +403,9 @@ console.log('terrain occlusion adjusts Golden Light scores without percentages')
     assert(blocked.score < 50, `blocked terrain stays below Good (got ${blocked.score})`);
     assert(ratingFor(blocked.score).label !== 'Great' && ratingFor(blocked.score).label !== 'Epic', 'blocked terrain is never Great or Epic');
     assert(/ridge/i.test(blocked.detail), `blocked copy names the ridge: ${blocked.detail}`);
-    assert(/ridge/i.test(shortened.detail), `shortened copy names the ridge: ${shortened.detail}`);
+    assert(/steep/i.test(blocked.detail), `blocked copy still says steep: ${blocked.detail}`);
+    assert(/higher ground/i.test(shortened.detail), `gentle shortened copy names higher ground: ${shortened.detail}`);
+    assert(!/steep|ridge/i.test(shortened.detail), `3.4° horizon must not say steep or ridge: ${shortened.detail}`);
     assert(!/%/.test(blocked.detail) && !/%/.test(shortened.detail), 'terrain scoring copy has no percentages');
 }
 
@@ -414,14 +417,60 @@ console.log('ridge copy never claims an open horizon in the same breath');
     const cut = scoreEvent(sample({ low: 78, mid: 10, high: 16, vis: 15000, rh: 68, precip: 0 }), 8, 236, 'set', {
         available: true, blocked: false, shortened: true, horizonAngle: 5.1, minutes: 2, astroMinutes: 50
     });
-    assert(/ridge/i.test(delayed.detail), `delayed morning names the ridge: ${delayed.detail}`);
+    assert(/higher ground/i.test(delayed.detail), `delayed morning names higher ground: ${delayed.detail}`);
+    assert(!/steep|ridge/i.test(delayed.detail), `4.6° morning must not say steep or ridge: ${delayed.detail}`);
     assert(/ridge/i.test(cut.detail), `cut-short evening names the ridge: ${cut.detail}`);
-    assert(!/open [a-z-]+ horizon/i.test(delayed.detail), `delayed ridge copy must not say open horizon: ${delayed.detail}`);
+    assert(/steep/i.test(cut.detail), `5.1° evening still says steep: ${cut.detail}`);
+    assert(!/open [a-z-]+ horizon/i.test(delayed.detail), `delayed higher-ground copy must not say open horizon: ${delayed.detail}`);
     assert(!/open [a-z-]+ horizon/i.test(cut.detail), `short evening copy must not say open horizon: ${cut.detail}`);
     assert(/sky|cloud/i.test(delayed.detail), `delayed copy talks about sky or cloud: ${delayed.detail}`);
     assert(/sky|cloud/i.test(cut.detail), `short evening copy talks about sky or cloud: ${cut.detail}`);
-    assert(!/%/.test(delayed.detail) && !/%/.test(cut.detail), 'ridge and cloud copy has no percentages');
+    assert(!/%/.test(delayed.detail) && !/%/.test(cut.detail), 'terrain and cloud copy has no percentages');
     assert(['Poor', 'Fair', 'Good', 'Great', 'Amazing'].includes(delayed.label), 'rating words stay in the five-word set');
+}
+
+console.log('gentle hills use higher-ground copy; steep ridges keep ridge wording');
+{
+    const hartlandPm = scoreEvent(sample({ low: 8, mid: 22, high: 40, vis: 18000, rh: 62 }), 12, 230, 'set', {
+        available: true, blocked: false, shortened: true, horizonAngle: 0.67, horizonMax: 0.67, minutes: 44, astroMinutes: 62
+    });
+    const hartlandAm = scoreEvent(sample({ low: 8, mid: 22, high: 40, vis: 18000, rh: 62 }), 12, 132, 'rise', {
+        available: true, blocked: false, shortened: true, horizonAngle: 1.5, horizonMax: 1.5, minutes: 49, astroMinutes: 62
+    });
+    const gentleFallback = scoreEvent(sample(), 10, NaN, 'set', {
+        available: true, blocked: false, shortened: true, horizonAngle: 2.2, minutes: 40, astroMinutes: 58
+    });
+    const steepAm = scoreEvent(sample(), 10, 128, 'rise', {
+        available: true, blocked: false, shortened: true, horizonAngle: 6.2, horizonMax: 6.4, minutes: 22, astroMinutes: 62
+    });
+    const steepPm = scoreEvent(sample(), 10, 232, 'set', {
+        available: true, blocked: false, shortened: true, horizonAngle: 7.8, minutes: 18, astroMinutes: 61
+    });
+    const blockedValley = scoreEvent(sample({ low: 5, mid: 18, high: 48, vis: 22000, rh: 52 }), 8, 212, 'set', {
+        available: true, blocked: true, shortened: false, horizonAngle: 18, minutes: 0, astroMinutes: 61
+    });
+    const peakSteep = scoreEvent(sample(), 10, 225, 'set', {
+        available: true, blocked: false, shortened: true, horizonAngle: 3.1, horizonMax: 6.0, minutes: 30, astroMinutes: 60
+    });
+
+    assert(/Higher ground to the south-west cuts sunset short/i.test(hartlandPm.detail), `Hartland sunset names south-west higher ground: ${hartlandPm.detail}`);
+    assert(/Higher ground to the south-east delays direct morning light/i.test(hartlandAm.detail), `Hartland sunrise names south-east higher ground: ${hartlandAm.detail}`);
+    assert(!/steep|ridge/i.test(hartlandPm.detail + hartlandAm.detail), 'gentle Hartland banks must not say steep or ridge');
+    assert(!/open [a-z-]+ horizon/i.test(hartlandPm.detail + hartlandAm.detail), 'gentle higher-ground copy must not claim an open horizon');
+    assert(/higher ground trims sunset/i.test(skyTeaser(hartlandPm)), `gentle sunset pill: ${skyTeaser(hartlandPm)}`);
+    assert(/higher ground delays sunrise/i.test(skyTeaser(hartlandAm)), `gentle sunrise pill: ${skyTeaser(hartlandAm)}`);
+    assert(!/steep|ridge/i.test(skyTeaser(hartlandPm) + skyTeaser(hartlandAm)), 'gentle pills must not say steep or ridge');
+
+    assert(/Higher ground to the west cuts sunset short/i.test(gentleFallback.detail), `missing bearing falls back to west: ${gentleFallback.detail}`);
+    assert(!/steep|ridge/i.test(gentleFallback.detail), 'fallback gentle copy must not say steep or ridge');
+
+    assert(/A steep eastern ridge delays direct morning light/i.test(steepAm.detail), `6° morning keeps steep ridge copy: ${steepAm.detail}`);
+    assert(/A steep western ridge cuts sunset short/i.test(steepPm.detail), `7.8° evening keeps steep ridge copy: ${steepPm.detail}`);
+    assert(/eastern ridge cuts it short/i.test(skyTeaser(steepAm)), `steep sunrise pill: ${skyTeaser(steepAm)}`);
+    assert(/western ridge cuts it short/i.test(skyTeaser(steepPm)), `steep sunset pill: ${skyTeaser(steepPm)}`);
+    assert(/A steep western ridge blocks direct golden-hour sun/i.test(blockedValley.detail), `blocked valley keeps steep ridge copy: ${blockedValley.detail}`);
+    assertEqual(skyTeaser(blockedValley), 'Behind the western ridge', 'blocked pill keeps ridge wording');
+    assert(/steep western ridge/i.test(peakSteep.detail), `horizonMax 6° is treated as a steep ridge: ${peakSteep.detail}`);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

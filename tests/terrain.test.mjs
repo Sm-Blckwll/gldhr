@@ -229,10 +229,14 @@ assert(partialScore.score > blockedScore.score, 'partial ridge scores above a fu
 assert(blockedScore.score < 50, `blocked valley stays below Good (got ${blockedScore.score})`);
 assert(ratingFor(blockedScore.score).label !== 'Great' && ratingFor(blockedScore.score).label !== 'Epic', 'blocked valley is never Great or Epic');
 assert(/ridge/i.test(blockedScore.detail), `blocked explanation names the ridge: ${blockedScore.detail}`);
-assert(/ridge/i.test(partialScore.detail), `shortened explanation names the ridge: ${partialScore.detail}`);
+assert(/steep/i.test(blockedScore.detail), `blocked explanation still says steep: ${blockedScore.detail}`);
+assert(/higher ground/i.test(partialScore.detail), `3° shortened explanation names higher ground: ${partialScore.detail}`);
+assert(!/steep|ridge/i.test(partialScore.detail), `3° horizon must not say steep or ridge: ${partialScore.detail}`);
 assert(!/%/.test(blockedScore.detail) && !/%/.test(partialScore.detail), 'terrain explanations contain no percentages');
 assertEqual(skyTeaser(blockedScore), 'Behind the eastern ridge', 'blocked pill teaser');
-assert(/cuts it short|delays/i.test(skyTeaser(partialScore) + partialScore.detail), 'shortened copy mentions the shortened window');
+assert(/higher ground delays sunrise/i.test(skyTeaser(partialScore)), `3° morning pill names higher ground: ${skyTeaser(partialScore)}`);
+assert(!/steep|ridge/i.test(skyTeaser(partialScore)), `3° pill must not say steep or ridge: ${skyTeaser(partialScore)}`);
+assert(/cuts sunset short|delays direct morning light|delays sunrise/i.test(skyTeaser(partialScore) + partialScore.detail), 'shortened copy mentions the shortened window');
 
 let prev = scoreEvent(sample(), 10, 128, 'rise', { available: true, blocked: false, shortened: false, horizonAngle: 0.2, minutes: 62, astroMinutes: 62 }).score;
 let maxDrop = 0;

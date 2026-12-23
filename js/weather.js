@@ -272,6 +272,14 @@ const SHORT_DIR = {
     southern: 'S', 'south-western': 'SW', western: 'W', 'north-western': 'NW'
 };
 
+const TO_THE_DIR = {
+    northern: 'north', 'north-eastern': 'north-east', eastern: 'east', 'south-eastern': 'south-east',
+    southern: 'south', 'south-western': 'south-west', western: 'west', 'north-western': 'north-west'
+};
+
+/** Horizons at or above this angle read as a steep ridge; gentler banks are higher ground. */
+const STEEP_HORIZON_DEG = 5;
+
 function cloudTeaser(q) {
     const low = Number.isFinite(q.low) ? q.low : 0;
     const mid = Number.isFinite(q.mid) ? q.mid : 0;
@@ -288,6 +296,31 @@ function cloudTeaser(q) {
     return 'Broken cloud';
 }
 
+function blockingHorizonDeg(terrain) {
+    if (!terrain) return NaN;
+    const max = terrain.horizonMax;
+    const mean = terrain.horizonAngle;
+    if (Number.isFinite(max) && Number.isFinite(mean)) return Math.max(max, mean);
+    if (Number.isFinite(max)) return max;
+    return Number.isFinite(mean) ? mean : NaN;
+}
+
+function terrainWindowBlocked(terrain) {
+    return !!(terrain && (terrain.blocked || terrainLostFraction(terrain) >= 0.98));
+}
+
+function terrainHorizonIsSteep(terrain) {
+    if (!terrain) return false;
+    if (terrainWindowBlocked(terrain)) return true;
+    const deg = blockingHorizonDeg(terrain);
+    return Number.isFinite(deg) && deg >= STEEP_HORIZON_DEG;
+}
+
+function higherGroundTo(bearing, kind) {
+    const named = compassName(bearing);
+    return TO_THE_DIR[named] || (kind === 'rise' ? 'east' : 'west');
+}
+
 /** One-line British English takeaway for the collapsed score pill. */
 export function skyTeaser(q) {
     if (!q) return '';
@@ -299,8 +332,13 @@ export function skyTeaser(q) {
     const cloud = cloudTeaser(q);
     const dir = SHORT_DIR[q.horizonDir] || '';
     if (terrain && terrain.shortened) {
-        const ridge = terrain.kind === 'rise' ? 'eastern ridge' : 'western ridge';
-        return `${cloud}, ${ridge} cuts it short`;
+        if (terrainHorizonIsSteep(terrain)) {
+            const ridge = terrain.kind === 'rise' ? 'eastern ridge' : 'western ridge';
+            return `${cloud}, ${ridge} cuts it short`;
+        }
+        return terrain.kind === 'rise'
+            ? `${cloud}, higher ground delays sunrise`
+            : `${cloud}, higher ground trims sunset`;
     }
     if (!q.horizon) return cloud;
     const horizon = dir ? `${q.horizon} ${dir} horizon` : `${q.horizon} horizon`;
@@ -365,16 +403,22 @@ function applyTerrainScore(score, sample, terrain) {
 
 const FLAT_TERRAIN_DEG = 0.55;
 
-function terrainLead(terrain, kind) {
+function terrainLead(terrain, kind, bearing) {
     if (!terrain || terrain.available === false) return '';
     const ridge = kind === 'rise' ? 'eastern' : 'western';
-    if (terrain.blocked || terrainLostFraction(terrain) >= 0.98) {
+    if (terrainWindowBlocked(terrain)) {
         return `A steep ${ridge} ridge blocks direct golden-hour sun`;
     }
     if (terrain.shortened || terrainLostFraction(terrain) > 0.08) {
+        if (terrainHorizonIsSteep(terrain)) {
+            return kind === 'rise'
+                ? `A steep ${ridge} ridge delays direct morning light`
+                : `A steep ${ridge} ridge cuts sunset short`;
+        }
+        const to = higherGroundTo(bearing, kind);
         return kind === 'rise'
-            ? `A steep ${ridge} ridge delays direct morning light`
-            : `A steep ${ridge} ridge cuts sunset short`;
+            ? `Higher ground to the ${to} delays direct morning light`
+            : `Higher ground to the ${to} cuts sunset short`;
     }
     return '';
 }
@@ -397,7 +441,7 @@ function explain(sample, horizonLow, bearing, kind, score, terrain) {
     const haze = score < 70 && ((rhN != null && rhN > 88) || (Number.isFinite(visKm) && visKm < 8));
     const crisp = Number.isFinite(visKm) && visKm >= 15 && !(rhN != null && rhN > 70);
     const dryAir = crisp || (Number.isFinite(visKm) && visKm >= 10 && rhN != null && rhN <= 65);
-    const ridge = terrainLead(terrain, kind);
+    const ridge = terrainLead(terrain, kind, bearing);
 
     if (ridge && (terrain.blocked || terrainLostFraction(terrain) >= 0.98)) {
         const canvasBit = canvas ? ' High cloud may still catch a little indirect colour.' : '';
@@ -515,6 +559,7 @@ export function scoreEvent(sample, horizonLow, bearing, kind, terrain) {
         blocked: !!(terrain.blocked || terrainLostFraction(terrain) >= 0.98),
         shortened: !!(terrain.shortened || (terrainLostFraction(terrain) > 0.08 && terrainLostFraction(terrain) < 0.98)),
         horizonAngle: Number.isFinite(terrain.horizonAngle) ? Math.round(terrain.horizonAngle * 10) / 10 : null,
+        horizonMax: Number.isFinite(terrain.horizonMax) ? Math.round(terrain.horizonMax * 10) / 10 : null,
         minutes: Number.isFinite(terrain.minutes) ? Math.round(terrain.minutes) : null,
         kind
     } : null;
