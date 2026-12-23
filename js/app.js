@@ -752,7 +752,6 @@ function bldRaster() {
 
 function previewShow() {
     const on = !!preview && !!previewWindow(preview.kind);
-    el('sunArrows').classList.toggle('is-preview', on);
     placePreviewDot();
     previewCard('rise', on && preview.kind === 'rise');
     previewCard('set', on && preview.kind === 'set');
@@ -856,7 +855,7 @@ function setGoldenPreview(kind) {
         bldStop();
         previewShow();
         lightOpacity();
-        if (was) { lightDraw(); renderSunArrows(map.getCenter()); }
+        if (was) { lightDraw(); renderSunRays(map.getCenter()); }
         return;
     }
     preview = { kind, f: 0 };
@@ -1220,7 +1219,7 @@ function stepDay(offset) {
         calFocusDate = clampCalDate(calDay(date.getFullYear(), date.getMonth(), date.getDate()));
         renderCal(false);
     }
-    changeSunArrows(refresh);
+    changeSunRays(refresh);
     supportAction();
 }
 
@@ -1366,7 +1365,7 @@ function closeCal(returnFocus) {
 
 function selectCalDate(d) {
     setSelectedDate(d.getFullYear(), d.getMonth(), d.getDate());
-    changeSunArrows(refresh);
+    changeSunRays(refresh);
     closeCal(true);
     supportAction();
 }
@@ -1498,7 +1497,7 @@ function updateDateLabel() {
 function refresh() {
     const center = map.getCenter();
     calculateGoldenHour(center);
-    drawSunArrows(center);
+    drawSunRays(center);
     syncUrl(center);
 }
 
@@ -1620,11 +1619,11 @@ async function scheduleTerrain() {
             sunInfo.sunrise = adjusted.localSunrise || astroSunrise;
             sunInfo.sunset = adjusted.localSunset || astroSunset;
         }
-        arrowTimes = {
+        rayTimes = {
             rise: adjusted.available && !adjusted.localSunrise ? astroSunrise : (sunInfo.sunrise || astroSunrise),
             set: adjusted.available && !adjusted.localSunset ? astroSunset : (sunInfo.sunset || astroSunset)
         };
-        renderSunArrows(map.getCenter());
+        renderSunRays(map.getCenter());
         const signature = renderSunWindows(sunInfo, timeZone);
         if (signature !== lastSignature) {
             if (sunInfo.changedAm) pop(refs.miniAm);
@@ -1843,17 +1842,15 @@ function placeNowDot(f) {
 }
 
 const mapEl = el('map');
-const arrowsEl = el('sunArrows');
 const SVG_NS = 'http://www.w3.org/2000/svg';
-let arrowTimes = { rise: null, set: null };
+let rayTimes = { rise: null, set: null };
 
 const raysEl = svgEl('svg', { class: 'sun-rays', 'aria-hidden': 'true', focusable: 'false' });
-arrowsEl.after(raysEl);
+el('skyGlow').after(raysEl);
 let rayAngles = { rise: null, set: null };
 let rayBearings = { rise: null, set: null };
 let rayKind = null;
 let pinKind = null;
-let raySource = null;
 
 function overlayOrigin() {
     const p = map.latLngToContainerPoint(map.getCenter());
@@ -1892,20 +1889,13 @@ function updateRayAngle() {
     rayAngles[kind] = angle;
     const node = raysEl.querySelector('.sun-ray--' + kind);
     if (node) node.setAttribute('transform', rayTransform(map.getSize(), angle));
-    const chevron = arrowsEl.querySelector('.sun-chevron--' + kind);
-    if (chevron) {
-        chevron.setAttribute('transform', `rotate(${angle.toFixed(2)})`);
-        chevron.dataset.angle = angle.toFixed(1);
-        chevron.dataset.bearing = Number(rayBearings[kind]).toFixed(1);
-    }
 }
 function showRay() {
     raysEl.setAttribute('data-on', rayKind || pinKind || '');
     updateRayAngle();
 }
-function setRay(kind, source) {
+function setRay(kind) {
     rayKind = kind;
-    raySource = kind ? (source || null) : null;
     showRay();
 }
 function togglePin(kind) {
@@ -1981,11 +1971,6 @@ map.on('click', e => {
 });
 bindRay(document.querySelector('.arc-end-l'), 'rise');
 bindRay(document.querySelector('.arc-end-r'), 'set');
-const chevronHit = e => (e.target && e.target.closest) ? e.target.closest('.sun-chevron-hit') : null;
-arrowsEl.addEventListener('pointerover', e => { const h = chevronHit(e); if (h && e.pointerType !== 'touch') setRay(h.dataset.kind, 'chevron'); });
-arrowsEl.addEventListener('pointerout', e => { const h = chevronHit(e); if (h && e.pointerType !== 'touch' && rayKind === h.dataset.kind) setRay(null); });
-arrowsEl.addEventListener('touchstart', e => { const h = chevronHit(e); if (h) setRay(h.dataset.kind, 'chevron'); }, { passive: true });
-['touchend', 'touchcancel'].forEach(t => arrowsEl.addEventListener(t, () => { if (raySource === 'chevron') setRay(null); }, { passive: true }));
 
 let lastPointerType = '';
 document.addEventListener('pointerdown', e => { lastPointerType = e.pointerType; }, true);
@@ -1993,7 +1978,7 @@ document.addEventListener('contextmenu', e => {
     const t = e.target;
     if (!t || !t.closest || t.closest('input, textarea, [contenteditable]')) return;
     const touch = e.pointerType ? e.pointerType === 'touch' : lastPointerType === 'touch';
-    if (touch && t.closest('#map, .sun-arrows, .sun-rays, #dock, #tools')) e.preventDefault();
+    if (touch && t.closest('#map, .sun-rays, #dock, #tools')) e.preventDefault();
 });
 function gestureOnMap(e) {
     const t = e.target;
@@ -2017,7 +2002,7 @@ document.addEventListener('touchmove', e => {
 
 function screenAngle(center, bearing) {
     // North-up Leaflet view: compass bearing maps directly onto screen angle.
-    // Sampling a short geodesic collapses to a few pixels at low zoom and skews the arrow.
+    // Sampling a short geodesic collapses to a few pixels at low zoom and skews the ray.
     return bearing - 90;
 }
 
@@ -2027,74 +2012,44 @@ function svgEl(name, attrs) {
     return node;
 }
 
-function buildChevron(kind, angle, bearing, tip) {
-    const half = 55 * Math.PI / 180;
-    const back = tip - 9.5 * Math.cos(half);
-    const side = 9.5 * Math.sin(half);
-    const d = `M${back.toFixed(2)} ${(-side).toFixed(2)}L${tip} 0L${back.toFixed(2)} ${side.toFixed(2)}`;
-    const g = svgEl('g', { class: 'sun-chevron sun-chevron--' + kind, transform: `rotate(${angle.toFixed(2)})` });
-    g.dataset.bearing = bearing.toFixed(1);
-    g.dataset.angle = angle.toFixed(1);
-    g.dataset.kind = kind;
-    g.appendChild(svgEl('path', { class: 'sun-chevron-ink', d }));
-    const hit = svgEl('circle', { class: 'sun-chevron-hit', cx: tip - 3, cy: 0, r: 18 });
-    hit.dataset.kind = kind;
-    g.appendChild(hit);
-    return g;
-}
-
-function renderSunArrows(center) {
-    arrowsEl.textContent = '';
+function renderSunRays(center) {
     rayAngles = { rise: null, set: null };
     rayBearings = { rise: null, set: null };
     const size = map.getSize();
-    arrowsEl.setAttribute('viewBox', `0 0 ${size.x} ${size.y}`);
-    const defs = svgEl('defs');
-    const shadow = svgEl('filter', { id: 'sunArrowShadow', x: '-100%', y: '-100%', width: '300%', height: '300%' });
-    shadow.appendChild(svgEl('feDropShadow', { dx: 0, dy: 1, stdDeviation: 1.5, 'flood-color': '#000', 'flood-opacity': 0.45 }));
-    defs.appendChild(shadow);
-    arrowsEl.appendChild(defs);
-    const tip = Math.max(91, Math.min(200, Math.min(size.x, size.y) * 0.17));
-    const origin = overlayOrigin();
     ['set', 'rise'].forEach(kind => {
-        const time = arrowTimes[kind];
+        const time = rayTimes[kind];
         if (!time) return;
         const bearing = bearingAt(time, center.lat, center.lng);
-        const angle = screenAngle(center, bearing);
-        rayAngles[kind] = angle;
+        rayAngles[kind] = screenAngle(center, bearing);
         rayBearings[kind] = bearing;
-        const holder = svgEl('g', { transform: `translate(${origin.x} ${origin.y})`, filter: 'url(#sunArrowShadow)' });
-        holder.appendChild(buildChevron(kind, angle, bearing, tip));
-        arrowsEl.appendChild(holder);
     });
     buildRays(size);
     previewRay();
-    if (raySource === 'chevron' && !arrowsEl.querySelector('.sun-chevron-hit:hover')) setRay(null);
 }
-function drawSunArrows(center) {
+function drawSunRays(center) {
     const { times } = getSunTimes(center.lat, center.lng);
     const valid = t => (t && !isNaN(new Date(t).getTime())) ? new Date(t) : null;
     const samePlace = sunInfo && sunInfo.state === 'normal'
         && Math.abs(sunInfo.lat - center.lat) < 1e-6
         && Math.abs(sunInfo.lng - center.lng) < 1e-6;
     if (samePlace && sunInfo.terrain && sunInfo.terrain.available) {
-        arrowTimes = {
+        rayTimes = {
             rise: valid(sunInfo.terrain.localSunrise) || valid(sunInfo.astroSunrise) || valid(times.sunrise),
             set: valid(sunInfo.terrain.localSunset) || valid(sunInfo.astroSunset) || valid(times.sunset)
         };
     } else {
-        arrowTimes = { rise: valid(times.sunrise), set: valid(times.sunset) };
+        rayTimes = { rise: valid(times.sunrise), set: valid(times.sunset) };
     }
-    renderSunArrows(center);
+    renderSunRays(center);
 }
 
-map.on('resize', () => renderSunArrows(map.getCenter()));
+map.on('resize', () => renderSunRays(map.getCenter()));
 
-function sunArrowsFade() {
+function sunRaysFade() {
     mapEl.classList.add('is-moving');
     setTimeout(() => mapEl.classList.remove('is-moving'), 200);
 }
-function changeSunArrows(fn) {
+function changeSunRays(fn) {
     mapEl.classList.add('is-moving');
     fn();
     setTimeout(() => mapEl.classList.remove('is-moving'), 90);
@@ -2754,7 +2709,7 @@ setInterval(() => {
 map.on('movestart zoomstart', hideShareHint);
 map.on('moveend zoomend', () => { shareIdleSince = 0; });
 document.addEventListener('pointerdown', e => {
-    if (shareHintOn && e.target.closest && e.target.closest('button, a, input, select, textarea, [role="button"], .sun-chevron-hit, .leaflet-control')) hideShareHint();
+    if (shareHintOn && e.target.closest && e.target.closest('button, a, input, select, textarea, [role="button"], .leaflet-control')) hideShareHint();
 }, true);
 
 const GLOBE = {
@@ -3133,14 +3088,6 @@ function showLiveBeam(bearing) {
     }
     holder.setAttribute('transform', rayTransform(size, angle));
     raysEl.setAttribute('data-on', 'live');
-    if (pinKind) {
-        const chevron = arrowsEl.querySelector('.sun-chevron--' + pinKind);
-        if (chevron) {
-            chevron.setAttribute('transform', `rotate(${angle.toFixed(2)})`);
-            chevron.dataset.angle = angle.toFixed(1);
-            chevron.dataset.bearing = Number(bearing).toFixed(1);
-        }
-    }
 }
 
 let skySeq = 0;
@@ -3547,7 +3494,7 @@ function bindFlagshipFeatures() {
 bindFlagshipFeatures();
 refresh();
 restoreSharedPreview();
-sunArrowsFade();
+sunRaysFade();
 supportWelcomeClosed();
 consentWelcomeClosed();
 maybeStartTour();

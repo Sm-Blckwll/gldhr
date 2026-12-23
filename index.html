@@ -62,12 +62,12 @@
       {
         "@type": "Question",
         "name": "How do I find golden hour at my location today or tomorrow?",
-        "acceptedAnswer": { "@type": "Answer", "text": "Tap the location button to centre the map on where you are, or search for or move the map to any place on Earth. The panel at the bottom shows today's morning and evening golden hour, sunrise and sunset times, and the arrows on the map show the sun's direction. Open the calendar to see tomorrow or any other date." }
+        "acceptedAnswer": { "@type": "Answer", "text": "Tap the location button to centre the map on where you are, or search for or move the map to any place on Earth. The panel at the bottom shows today's morning and evening golden hour, sunrise and sunset times, and the sun's direction. Open the calendar to see tomorrow or any other date." }
       },
       {
         "@type": "Question",
         "name": "What is the difference between morning and evening golden hour?",
-        "acceptedAnswer": { "@type": "Answer", "text": "The light is similar, but it comes from opposite sides: in the morning from the sunrise side of the sky and in the evening from the sunset side. Which one suits a shot depends on the direction you want the light to come from, so check the sunrise and sunset arrows on the map before you go." }
+        "acceptedAnswer": { "@type": "Answer", "text": "The light is similar, but it comes from opposite sides: in the morning from the sunrise side of the sky and in the evening from the sunset side. Which one suits a shot depends on the direction you want the light to come from, so check the sunrise and sunset directions before you go." }
       },
       {
         "@type": "Question",
@@ -190,8 +190,6 @@
     <div id="map"></div>
     <div id="globe" aria-label="Globe. Zoom in for the map" role="region"></div>
     <div id="skyGlow" class="sky-glow" aria-hidden="true"></div>
-    <svg id="sunArrows" class="sun-arrows" aria-hidden="true" focusable="false"></svg>
-
     <div class="map-centre" aria-hidden="true"><i class="map-centre-dot"></i></div>
     <div id="tourScrim" class="tour-scrim" hidden></div>
     <div id="tourCard" class="tour-card glass" role="dialog" aria-modal="true" aria-labelledby="tourTitle" tabindex="-1" hidden>
@@ -381,9 +379,9 @@
         <h3>When is golden hour?</h3>
         <p class="sp-text">Golden hour is when the sun is between the horizon and 6 degrees above it. Morning golden hour runs from sunrise until the sun reaches 6 degrees, and evening golden hour runs from 6 degrees down to sunset, in the local time of the place on the map. Near the equator that window is short. In winter at high latitude it can last well over an hour, and on some days the sun never climbs above 6 degrees, so the light stays low and golden all day.</p>
         <h3>How do I find golden hour at my location today or tomorrow?</h3>
-        <p class="sp-text">Tap the location button to centre the map on where you are, or search for or move the map to any place on Earth. The panel at the bottom shows today's morning and evening golden hour, sunrise and sunset times, and the arrows on the map show the sun's direction. Open the calendar to see tomorrow or any other date.</p>
+        <p class="sp-text">Tap the location button to centre the map on where you are, or search for or move the map to any place on Earth. The panel at the bottom shows today's morning and evening golden hour, sunrise and sunset times, and the sun's direction. Open the calendar to see tomorrow or any other date.</p>
         <h3>What is the difference between morning and evening golden hour?</h3>
-        <p class="sp-text">The light is similar, but it comes from opposite sides: in the morning from the sunrise side of the sky and in the evening from the sunset side. Which one suits a shot depends on the direction you want the light to come from, so check the sunrise and sunset arrows on the map before you go.</p>
+        <p class="sp-text">The light is similar, but it comes from opposite sides: in the morning from the sunrise side of the sky and in the evening from the sunset side. Which one suits a shot depends on the direction you want the light to come from, so check the sunrise and sunset directions before you go.</p>
         <h3>Why does golden hour change by place and season?</h3>
         <p class="sp-text">It depends on how steeply the sun rises and sets, which changes with latitude and time of year. Near the equator the sun climbs quickly, so the warm light is short. Further from the equator, and especially in winter, the sun stays low for longer and the light can stay golden for well over an hour. Near the poles some days have no sunrise or sunset at all.</p>
         <h3>What is blue hour?</h3>
