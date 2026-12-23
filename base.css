@@ -692,6 +692,15 @@ a.menu-item { text-decoration: none; }
 }
 .weather-wrap > * { pointer-events: auto; }
 .weather-btn { text-shadow: none; }
+.weather-close-ic {
+  position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; color: var(--text);
+  opacity: 0; transform: translate(-50%, -50%) scale(0.72) rotate(-40deg); pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.35s var(--spring);
+}
+.weather-btn.is-close .score-ring,
+.weather-btn.is-close .score-ring-num { opacity: 0; transform: scale(0.72); }
+.weather-btn.is-close .weather-close-ic { opacity: 1; transform: translate(-50%, -50%); }
+.score-ring, .score-ring-num { transition: opacity 0.22s ease, transform 0.35s var(--spring); }
 .score-ring { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .score-ring-track, .score-ring-arc { fill: none; stroke-width: 2.55; }
 .score-ring-track { stroke: rgb(var(--ink-rgb) / 0.22); }
@@ -711,49 +720,41 @@ a.menu-item { text-decoration: none; }
 .score-ring-num.is-wide { font-size: 11px; letter-spacing: -0.05em; }
 .score-ring-num.is-fallback { font-size: 16px; font-weight: 600; letter-spacing: 0; color: var(--text-2); }
 .weather-panel {
-  position: absolute; z-index: 4; right: 0; bottom: calc(100% + 10px); top: auto;
-  width: min(400px, var(--dock-w));
-  max-height: min(68vh, calc(100dvh - var(--dock-h) - var(--ctl) - 2 * var(--gap) - var(--safe-t) - var(--safe-b)));
+  position: fixed; z-index: 504;
+  left: var(--dock-left); width: var(--dock-w);
+  bottom: calc(var(--dock-h) + var(--ctl) + 18px);
+  max-height: min(62vh, calc(100dvh - var(--dock-h) - var(--ctl) - 2 * var(--gap) - var(--safe-t) - var(--safe-b)));
   overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
-  padding: 8px 12px 14px; border-radius: 32px;
+  padding: 10px; border-radius: 32px;
   color: var(--text);
-  transform-origin: 100% 100%; animation: weatherIn 0.4s var(--spring) both;
+  transform-origin: 50% 100%; animation: weatherIn 0.4s var(--spring) both;
 }
 .weather-panel::-webkit-scrollbar { display: none; }
 .weather-panel[hidden] { display: none; }
 @keyframes weatherIn { from { opacity: 0; transform: translateY(8px) scale(0.96); } to { opacity: 1; transform: none; } }
-.weather-handle { width: 42px; height: 5px; margin: 2px auto 8px; border-radius: 99px; background: rgb(var(--ink-rgb) / 0.22); }
-.weather-head { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
-.weather-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 700; }
-.weather-body { margin-top: 8px; font-size: 13px; line-height: 1.45; color: var(--text-2); }
-.weather-body p { margin: 0 0 6px; }
-.weather-src { color: var(--text-3); font-size: 12px; margin: 10px 4px 0; }
+.weather-handle { display: none; width: 42px; height: 5px; margin: 2px auto 8px; border-radius: 99px; background: rgb(var(--ink-rgb) / 0.22); }
+.weather-body { font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.weather-body p { margin: 0; }
 .wx-card {
   padding: 12px; margin-top: 8px; border-radius: 24px;
   background: var(--chip); box-shadow: inset 0 1px 0 var(--chip-edge), inset 0 0 0 1px var(--chip-edge-lo);
 }
-.wx-card:first-child { margin-top: 2px; }
+.wx-card:first-child { margin-top: 0; }
 .wx-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .wx-top h3 { margin: 0; font-size: 13px; font-weight: 700; color: var(--text); }
 .wx-label { font-size: 12px; font-weight: 700; letter-spacing: 0.02em; color: var(--amber-text); }
 .wx-label[data-grade="poor"] { color: var(--text-3); }
 .wx-label[data-grade="fair"] { color: var(--text-2); }
-.wx-score { margin: 5px 0 7px; display: flex; align-items: baseline; gap: 6px; color: var(--text); }
+.wx-score { margin: 6px 0 8px; display: flex; align-items: baseline; gap: 6px; color: var(--text); }
 .wx-score b { font-size: 28px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1; }
 .wx-score span { font-size: 13px; font-weight: 600; color: var(--text-3); }
-.wx-meter { height: 7px; border-radius: 99px; background: var(--chip-2); overflow: hidden; }
+.wx-meter { height: 8px; border-radius: 99px; background: var(--chip-2); overflow: hidden; }
 .wx-meter-fill {
   display: block; height: 100%; width: var(--wx, 0%); border-radius: inherit;
   background: linear-gradient(90deg, #c4512a, #f08a1a 42%, #ffd27a);
   transition: width 0.45s var(--ease);
 }
-.wx-why { margin: 8px 0; color: var(--text-2); }
-.wx-factors { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; list-style: none; }
-.wx-factors li {
-  font-size: 11.5px; font-weight: 600; color: var(--text-2);
-  background: var(--chip-2); border-radius: 999px; padding: 4px 9px;
-  box-shadow: inset 0 1px 0 var(--chip-edge), inset 0 0 0 1px var(--chip-edge-lo);
-}
+.wx-why { margin: 8px 0 0; color: var(--text-2); }
 .spots-panel { padding: 2px 0 6px; }
 .spots-empty { margin: 6px 12px; font-size: 13px; color: var(--text-3); }
 .spot-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
@@ -762,7 +763,7 @@ a.menu-item { text-decoration: none; }
 .spot-del { flex: none; border: 0; background: transparent; color: var(--text-3); font: inherit; font-size: 12px; font-weight: 600; padding: 8px; cursor: pointer; border-radius: 12px; }
 .spot-del:hover { background: var(--chip-hover); color: var(--text); }
 .arc { cursor: ew-resize; touch-action: none; }
-@media (max-width: 899px) { .dock-handle { display: block; } }
+@media (max-width: 899px) { .dock-handle, .weather-handle { display: block; } }
 @media (prefers-reduced-motion: reduce) { .sun-ray-grow, .wx-meter-fill, .score-ring-arc { transition: none; } }
 .sun-chevron-hit { fill: transparent; stroke: none; pointer-events: all; }
 .leaflet-marker-icon { color: #1f6bff; filter: drop-shadow(0 2px 4px rgb(14 18 32 / 0.45)); }
@@ -810,7 +811,7 @@ a.menu-item { text-decoration: none; }
     --dock-left: calc(var(--safe-l) + var(--gap));
   }
   .dock { padding: 8px; border-radius: 28px; }
-  .weather-panel { border-radius: 28px; width: min(316px, var(--dock-w)); }
+  .weather-panel { border-radius: 28px; padding: 8px; }
   .dock-row { margin-top: 6px; }
   .datepill-btn { padding: 0 6px; gap: 6px; font-size: 15px; }
   .mini { padding: 6px 10px 6px 6px; gap: 7px; }

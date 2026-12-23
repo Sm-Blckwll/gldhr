@@ -2958,8 +2958,10 @@ function updateScoreRing() {
         num.classList.remove('is-wide');
         arc.style.strokeDashoffset = String(SCORE_RING_C);
         arc.style.opacity = '0';
-        btn.setAttribute('aria-label', 'Golden light forecast');
-        btn.title = 'Golden light forecast';
+        if (!weatherPanelOpen()) {
+            btn.setAttribute('aria-label', 'Golden light forecast');
+            btn.title = 'Golden light forecast';
+        }
         return;
     }
     const rating = ratingFor(score);
@@ -2970,8 +2972,10 @@ function updateScoreRing() {
     num.classList.toggle('is-wide', score >= 100);
     arc.style.strokeDashoffset = String(SCORE_RING_C * (1 - score / 100));
     arc.style.opacity = score > 0 ? '1' : '0';
-    btn.setAttribute('aria-label', label);
-    btn.title = label;
+    if (!weatherPanelOpen()) {
+        btn.setAttribute('aria-label', label);
+        btn.title = label;
+    }
 }
 
 function scheduleSky() {
@@ -2995,18 +2999,8 @@ function scheduleSky() {
     });
 }
 
-function cloudPct(value) {
-    return Number.isFinite(value) ? `${value}%` : '–';
-}
-
 function weatherCard(name, q) {
     if (!q) return '';
-    const vis = q.visKm == null ? '' : `<li>Vis ${q.visKm} km</li>`;
-    const rh = q.rh == null ? '' : `<li>Humidity ${q.rh}%</li>`;
-    const rain = q.precip >= 0.1 ? `<li>Rain ${q.precip} mm</li>` : '';
-    const horizon = q.horizon
-        ? `<li>Horizon ${q.horizon}${q.horizonDir ? ' · ' + q.horizonDir : ''}</li>`
-        : '';
     return `<article class="wx-card">
       <header class="wx-top"><h3>${name}</h3><span class="wx-label" data-grade="${q.grade}">${q.label}</span></header>
       <p class="wx-score"><b>${q.score}</b><span>/ 100</span></p>
@@ -3014,10 +3008,6 @@ function weatherCard(name, q) {
         <span class="wx-meter-fill" style="--wx:${q.score}%"></span>
       </div>
       <p class="wx-why">${q.detail}</p>
-      <ul class="wx-factors">
-        <li>High ${cloudPct(q.high)}</li><li>Mid ${cloudPct(q.mid)}</li><li>Low ${cloudPct(q.low)}</li>
-        ${horizon}${vis}${rh}${rain}
-      </ul>
     </article>`;
 }
 
@@ -3029,8 +3019,7 @@ function renderWeatherPanel() {
         return;
     }
     if (skyState.available) {
-        body.innerHTML = weatherCard('Sunrise', skyState.am) + weatherCard('Sunset', skyState.pm)
-            + '<p class="weather-src">Open-Meteo forecast: cloud layers, horizon clearance, visibility, humidity and rain.</p>';
+        body.innerHTML = weatherCard('Sunrise', skyState.am) + weatherCard('Sunset', skyState.pm);
         return;
     }
     if (skyState.reason === 'range') {
@@ -3062,9 +3051,16 @@ function setWeatherPanel(open, returnFocus) {
     }
     panel.hidden = !open;
     document.documentElement.classList.toggle('weather-open', open);
+    btn.classList.toggle('is-close', open);
     btn.setAttribute('aria-expanded', String(open));
-    if (open) el('weatherClose').focus({ preventScroll: true });
-    else if (returnFocus) btn.focus({ preventScroll: true });
+    if (open) {
+        btn.setAttribute('aria-label', 'Close golden light forecast');
+        btn.title = 'Close golden light forecast';
+        btn.focus({ preventScroll: true });
+    } else {
+        updateScoreRing();
+        if (returnFocus) btn.focus({ preventScroll: true });
+    }
 }
 
 function setDayPreview(f) {
@@ -3304,8 +3300,6 @@ function bindFlagshipFeatures() {
     });
     const weatherBtn = el('weatherBtn');
     if (weatherBtn) weatherBtn.addEventListener('click', () => setWeatherPanel(!weatherPanelOpen(), false));
-    const weatherClose = el('weatherClose');
-    if (weatherClose) weatherClose.addEventListener('click', () => setWeatherPanel(false, true));
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape' && weatherPanelOpen()) { e.preventDefault(); setWeatherPanel(false, true); }
     });

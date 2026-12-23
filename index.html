@@ -356,13 +356,10 @@
           <circle class="score-ring-arc" cx="23" cy="23" r="18.6" transform="rotate(-90 23 23)" />
         </svg>
         <span id="weatherScore" class="score-ring-num is-fallback">–</span>
+        <svg class="weather-close-ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
       </button>
-      <div id="weatherPanel" class="weather-panel glass" role="dialog" aria-labelledby="weatherTitle" hidden>
+      <div id="weatherPanel" class="weather-panel glass" role="dialog" aria-label="Golden light forecast" hidden>
         <div class="weather-handle" aria-hidden="true"></div>
-        <div class="weather-head">
-          <h2 id="weatherTitle">Golden light</h2>
-          <button id="weatherClose" class="sp-close" type="button" aria-label="Close" title="Close"><svg class="ic ic-xs" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
-        </div>
         <div id="weatherBody" class="weather-body" aria-live="polite"></div>
       </div>
     </div>

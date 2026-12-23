@@ -126,10 +126,11 @@ assertEqual(horizonStatus(30), 'patchy', '30 patchy');
 assertEqual(horizonStatus(59.9), 'patchy', '59.9 patchy');
 assertEqual(horizonStatus(60), 'blocked', '60 blocked');
 
-console.log('explanation copy matches chips, fog, rain, and score');
+console.log('explanation copy matches horizon, fog, rain, and score');
 const patchy = scoreEvent(sample(), 35, 90, 'rise');
 assertEqual(patchy.horizon, 'patchy', '35% is patchy');
-assert(!/\bopen\b/i.test(patchy.detail), `patchy chip must not claim an open horizon: ${patchy.detail}`);
+assert(!/\bopen\b/i.test(patchy.detail), `patchy horizon must not claim an open horizon: ${patchy.detail}`);
+assert(/patchy/i.test(patchy.detail), `patchy explanation should name the patchy horizon: ${patchy.detail}`);
 
 const fog = scoreEvent(sample({ low: 10, vis: 2000 }), 10, 90, 'rise');
 assert(/fog|mist|visibility/i.test(fog.detail), `low visibility without heavy low cloud is fog/mist: ${fog.detail}`);
@@ -141,8 +142,21 @@ assert(/rain|shower/i.test(rainyClear.detail), 'rainy clear sky mentions rain');
 
 const hazyGreat = scoreEvent(sample({ vis: 7000, rh: 70 }), 10, 90, 'rise');
 if (hazyGreat.score >= 70) {
-    assert(!/hazy, moist air/i.test(hazyGreat.detail), `Great/Epic score should not use hazy copy: ${hazyGreat.score} ${hazyGreat.detail}`);
+    assert(!/hazy|moist air|humidity/i.test(hazyGreat.detail), `Great/Epic score should not use hazy copy: ${hazyGreat.score} ${hazyGreat.detail}`);
 }
+
+const clearOpen = scoreEvent(sample({ low: 5, mid: 5, high: 5, vis: 22000, rh: 55, precip: 0 }), 10, 225, 'set');
+assert(/clear sky/i.test(clearOpen.detail), `clear sky copy: ${clearOpen.detail}`);
+assert(/open south-western horizon/i.test(clearOpen.detail), `clear sky names the open horizon: ${clearOpen.detail}`);
+
+const blockedLow = scoreEvent(sample({ low: 55, mid: 10, high: 10, vis: 7000, rh: 92, precip: 0 }), 80, 135, 'rise');
+assert(/blocked south-eastern horizon/i.test(blockedLow.detail), `blocked copy names the horizon: ${blockedLow.detail}`);
+assert(/low cloud/i.test(blockedLow.detail), `blocked copy mentions low cloud: ${blockedLow.detail}`);
+assert(!/\bopen\b/i.test(blockedLow.detail), 'blocked copy does not say open');
+
+const canvasOpen = scoreEvent(sample({ low: 10, mid: 20, high: 45, vis: 20000, rh: 55, precip: 0 }), 10, 270, 'set');
+assert(/high cloud/i.test(canvasOpen.detail), `canvas copy mentions high cloud: ${canvasOpen.detail}`);
+assert(/open western horizon/i.test(canvasOpen.detail), `canvas copy names the open horizon: ${canvasOpen.detail}`);
 
 console.log('synthetic scenario sweep has no chip/copy/score contradictions');
 const lows = [0, 10, 25, 40, 55, 70, 85, 100];
@@ -166,8 +180,18 @@ for (const low of lows) {
                         assert(!/horizon may hide/i.test(q.detail), `open chip should not say horizon may hide: ${q.detail}`);
                     }
                     if (q.score >= 70) {
-                        assert(!/hazy, moist air/i.test(q.detail), `Great+ should not say hazy: ${q.detail}`);
+                        assert(!/hazy|moist air|humidity/i.test(q.detail), `Great+ should not say hazy: ${q.detail}`);
                     }
+                    if (q.horizon === 'open') {
+                        assert(/open /i.test(q.detail) || /rain|fog|mist|visibility|low cloud/i.test(q.detail), `open horizon should be named unless rain/fog dominates: ${q.detail}`);
+                    }
+                    if (q.horizon === 'patchy' && q.precip < 0.1 && !(Number.isFinite(vis) && vis < 3000) && low < 70) {
+                        assert(/patchy/i.test(q.detail), `patchy horizon should be named: ${q.detail}`);
+                    }
+                    if (q.horizon === 'blocked' && q.precip < 0.1 && !(Number.isFinite(vis) && vis < 3000)) {
+                        assert(/blocked/i.test(q.detail), `blocked horizon should be named: ${q.detail}`);
+                    }
+                    assert(q.detail.split(/[.!?]/).filter(Boolean).length <= 2, `explanation stays compact: ${q.detail}`);
                     if (Number.isFinite(vis) && vis < 3000 && low < 70 && precip < 0.1) {
                         assert(/fog|mist|visibility/i.test(q.detail), `fog copy expected: ${q.detail}`);
                     }
