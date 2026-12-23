@@ -684,6 +684,25 @@ a.menu-item { text-decoration: none; }
 .sky-glow { position: fixed; inset: 0; z-index: 420; pointer-events: none; opacity: 0; transition: opacity 0.45s ease, background 0.45s ease; }
 .dock-handle { display: none; width: 42px; height: 5px; margin: 2px auto 8px; border-radius: 99px; background: rgb(var(--ink-rgb) / 0.22); }
 .weather-wrap { position: relative; flex: none; width: var(--ctl); height: var(--ctl); }
+.weather-btn { text-shadow: none; }
+.score-ring { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.score-ring-track, .score-ring-arc { fill: none; stroke-width: 2.55; }
+.score-ring-track { stroke: rgb(var(--ink-rgb) / 0.22); }
+.score-ring-arc {
+  stroke: url(#scoreRingGrad);
+  stroke-linecap: round;
+  stroke-dasharray: 116.87;
+  stroke-dashoffset: 116.87;
+  opacity: 0;
+  transition: stroke-dashoffset 0.55s var(--ease), opacity 0.25s ease;
+}
+.score-ring-num {
+  position: relative; z-index: 1;
+  font-size: 13px; font-weight: 700; letter-spacing: -0.03em; line-height: 1;
+  font-variant-numeric: tabular-nums; color: var(--text); text-shadow: none;
+}
+.score-ring-num.is-wide { font-size: 11px; letter-spacing: -0.05em; }
+.score-ring-num.is-fallback { font-size: 16px; font-weight: 600; letter-spacing: 0; color: var(--text-2); }
 .weather-panel {
   position: absolute; z-index: 4; top: calc(100% + 8px); right: 0;
   width: min(336px, calc(100vw - 2 * var(--gap) - var(--safe-l) - var(--safe-r)));
@@ -730,7 +749,7 @@ a.menu-item { text-decoration: none; }
 .spot-del:hover { background: var(--chip-hover); color: var(--text); }
 .arc { cursor: ew-resize; touch-action: none; }
 @media (max-width: 899px) { .dock-handle { display: block; } }
-@media (prefers-reduced-motion: reduce) { .sun-ray-grow, .wx-meter-fill { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .sun-ray-grow, .wx-meter-fill, .score-ring-arc { transition: none; } }
 .sun-chevron-hit { fill: transparent; stroke: none; pointer-events: all; }
 .leaflet-marker-icon { color: #1f6bff; filter: drop-shadow(0 2px 4px rgb(14 18 32 / 0.45)); }
 .leaflet-marker-icon.loc-me { width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.35); filter: none; }

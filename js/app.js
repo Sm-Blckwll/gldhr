@@ -1,6 +1,6 @@
 import { getTimeZone, zonedNoon, formatTime, placeTodayParts as zonedTodayParts, sameZonedDay } from './time.js';
 import { asDate, apparentAltitude, bearingAt, directionText as sunDirectionText, goldenHourBounds } from './sun.js';
-import { fetchSkyQuality } from './weather.js';
+import { fetchSkyQuality, ratingFor } from './weather.js';
 import { readSpots, saveSpot, removeSpot, isSaved } from './spots.js';
 import { readRecent, pushRecent } from './recent.js';
 
@@ -2920,19 +2920,60 @@ function showLiveBeam(bearing) {
 
 let skySeq = 0;
 let skyState = null;
+const SCORE_RING_C = 2 * Math.PI * 18.6;
+
+function bestSkyScore(sky) {
+    if (!sky || !sky.available) return null;
+    const scores = [sky.am, sky.pm]
+        .filter(q => q && Number.isFinite(q.score))
+        .map(q => q.score);
+    return scores.length ? Math.max(...scores) : null;
+}
+
+function updateScoreRing() {
+    const btn = el('weatherBtn');
+    const num = el('weatherScore');
+    const arc = btn && btn.querySelector('.score-ring-arc');
+    if (!btn || !num || !arc) return;
+    const score = bestSkyScore(skyState);
+    if (score == null) {
+        btn.dataset.score = '';
+        num.textContent = '–';
+        num.classList.add('is-fallback');
+        num.classList.remove('is-wide');
+        arc.style.strokeDashoffset = String(SCORE_RING_C);
+        arc.style.opacity = '0';
+        btn.setAttribute('aria-label', 'Golden light forecast');
+        btn.title = 'Golden light forecast';
+        return;
+    }
+    const rating = ratingFor(score);
+    const label = `Golden light score: ${score} (${rating.label})`;
+    btn.dataset.score = String(score);
+    num.textContent = String(score);
+    num.classList.remove('is-fallback');
+    num.classList.toggle('is-wide', score >= 100);
+    arc.style.strokeDashoffset = String(SCORE_RING_C * (1 - score / 100));
+    arc.style.opacity = score > 0 ? '1' : '0';
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
+}
 
 function scheduleSky() {
     const seq = ++skySeq;
     skyState = null;
+    updateScoreRing();
     if (weatherPanelOpen()) renderWeatherPanel();
     if (!sunInfo || sunInfo.state !== 'normal') {
         skyState = { available: false, reason: 'none' };
+        updateScoreRing();
         if (weatherPanelOpen()) renderWeatherPanel();
         return;
     }
     fetchSkyQuality(sunInfo.lat, sunInfo.lng, date, sunInfo.timeZone, sunInfo).then(sky => {
         if (seq !== skySeq) return;
         skyState = sky;
+        updateScoreRing();
         if (weatherPanelOpen()) renderWeatherPanel();
     });
 }
