@@ -19,9 +19,13 @@ import {
     sampleDistancesKm,
     elevationFromTiles,
     lngLatToTile,
-    TILE_SIZE
+    TILE_SIZE,
+    zoomForDistanceKm,
+    NEAR_FIELD_KM,
+    NEAR_FIELD_NOISE_M
 } from '../js/terrain.js';
-import { goldenHourBounds } from '../js/sun.js';
+import { goldenHourBounds, eventDirectionText, bearingAt } from '../js/sun.js';
+import { playbackWindow, playbackFraction, playbackTime, MIN_PLAYBACK_MINUTES } from '../js/preview.js';
 import { zonedNoon, formatTime } from '../js/time.js';
 import { scoreEvent, skyTeaser, ratingFor } from '../js/weather.js';
 
@@ -62,6 +66,10 @@ assert(Math.abs(ridgeAngle - 3) < 0.05, `2 km 3° ridge reads about 3° (got ${r
 const near = sampleDistancesKm();
 assert(near[0] <= 0.05 && near[near.length - 1] >= 35, 'samples start close to the pin and reach past 35 km');
 assert(near[1] - near[0] < near[near.length - 1] - near[near.length - 2], 'near-pin spacing is finer than far spacing');
+assertEqual(zoomForDistanceKm(0), 12, 'observer-scale zoom is 12');
+assertEqual(zoomForDistanceKm(0.04), 12, '40 m samples use zoom 12');
+assertEqual(zoomForDistanceKm(0.08), 12, '80 m samples use zoom 12');
+assert(NEAR_FIELD_KM >= 0.08 && NEAR_FIELD_NOISE_M >= 3, 'near-field guard covers 40/80 m interpolation noise');
 
 console.log('ray tracing on a synthetic ridge');
 function ridgeElev(angleDeg, ridgeKm = 2) {
@@ -78,6 +86,23 @@ const ray8 = horizonAlongRay(ridgeElev(8), 46.6, 7.9, 128, obs);
 assert(ray8.angle > 7.5, `synthetic 8° ridge horizon (got ${ray8.angle})`);
 const flatRay = horizonAlongRay(() => 12, 51.505, -0.09, 128, 13.7);
 assert(flatRay.angle < FLAT_HORIZON_DEG, `flat DEM stays below the open-horizon threshold (got ${flatRay.angle})`);
+
+console.log('ridge-crest observer does not self-block on 40/80 m interpolation noise');
+function noisyCrestElev(lat, lng, distKm) {
+    if (!distKm) return 1800;
+    if (distKm <= 0.08) return 1802.8;
+    return 1800;
+}
+const noisyObs = 1800 + 1.7;
+const noisyRay = horizonAlongRay(noisyCrestElev, 46.2, 6.61, 128, noisyObs);
+assert(noisyRay.angle < FLAT_HORIZON_DEG, `crest interpolation noise stays below the open-horizon threshold (got ${noisyRay.angle})`);
+function realNearRidgeElev(lat, lng, distKm) {
+    if (!distKm) return 1800;
+    if (distKm <= 0.08) return 1836;
+    return 1800 + Math.max(0, distKm - 0.08) * 8;
+}
+const wallRay = horizonAlongRay(realNearRidgeElev, 46.2, 6.61, 128, noisyObs);
+assert(wallRay.angle > 8, `a real near ridge still raises the horizon (got ${wallRay.angle})`);
 
 console.log('London 22 Dec stays 08:05–09:07 and 14:53–15:54 on a flat horizon');
 const tz = 'Europe/London';
@@ -131,6 +156,45 @@ assert(blockAdj.am.blocked, '8° ridge blocks morning golden hour');
 assert(blockAdj.pm.blocked, '8° ridge blocks evening golden hour');
 assertEqual(blockAdj.am.minutes, 0, 'blocked morning has 0 minutes');
 assertEqual(blockAdj.pm.minutes, 0, 'blocked evening has 0 minutes');
+
+console.log('Behind ridge and short windows keep a full playback span');
+const blockedInfo = {
+    state: 'normal',
+    amStart: blockAdj.amStart, amEnd: blockAdj.amEnd, pmStart: blockAdj.pmStart, pmEnd: blockAdj.pmEnd,
+    astro: bounds, astroSunrise: times.sunrise, astroSunset: times.sunset,
+    terrain: blockAdj
+};
+const blockedAmPlay = playbackWindow('rise', blockedInfo);
+const blockedPmPlay = playbackWindow('set', blockedInfo);
+assert(blockedAmPlay && blockedAmPlay.end > blockedAmPlay.start, 'blocked morning remains playable');
+assert(blockedPmPlay && blockedPmPlay.end > blockedPmPlay.start, 'blocked evening remains playable');
+assertEqual(blockedAmPlay.start, bounds.amStart.getTime(), 'blocked morning plays from astronomical start');
+assertEqual(blockedAmPlay.end, bounds.amEnd.getTime(), 'blocked morning plays through astronomical end');
+assertEqual(blockedPmPlay.start, bounds.pmStart.getTime(), 'blocked evening plays from astronomical start');
+assertEqual(blockedPmPlay.end, bounds.pmEnd.getTime(), 'blocked evening plays through astronomical end');
+assert(Number.isFinite(playbackFraction(blockedPmPlay.start, blockedPmPlay)), 'blocked playback fraction is finite');
+assertEqual(playbackTime(0, blockedPmPlay), blockedPmPlay.start, 'scrubber start is finite');
+assertEqual(playbackTime(1, blockedPmPlay), blockedPmPlay.end, 'scrubber end is finite');
+assert(playbackTime(0.5, { start: 10, end: 10 }) === null, 'zero-length window does not divide');
+
+const shortEnd = new Date(bounds.pmStart.getTime() + 2 * 60000);
+const shortInfo = {
+    state: 'normal',
+    amStart: bounds.amStart, amEnd: bounds.amEnd,
+    pmStart: bounds.pmStart, pmEnd: shortEnd,
+    astro: bounds, terrain: { pm: { blocked: false, minutes: 2 } }
+};
+assert((shortInfo.pmEnd.getTime() - shortInfo.pmStart.getTime()) / 60000 < MIN_PLAYBACK_MINUTES, 'fixture evening window is under 15 minutes');
+const shortPlay = playbackWindow('set', shortInfo);
+assertEqual(shortPlay.start, bounds.pmStart.getTime(), 'short evening plays the astronomical start');
+assertEqual(shortPlay.end, bounds.pmEnd.getTime(), 'short evening plays the astronomical end');
+const openPlay = playbackWindow('rise', {
+    state: 'normal',
+    amStart: bounds.amStart, amEnd: bounds.amEnd, pmStart: bounds.pmStart, pmEnd: bounds.pmEnd,
+    astro: bounds, terrain: { am: { blocked: false, minutes: 62 } }
+});
+assertEqual(openPlay.start, bounds.amStart.getTime(), 'open morning keeps the golden-hour start');
+assertEqual(openPlay.end, bounds.amEnd.getTime(), 'open morning keeps the golden-hour end');
 
 console.log('missing terrain falls back to astronomical times');
 const missing = applyTerrainBounds({
@@ -292,6 +356,42 @@ if (ffmpegOk && curlOk) {
         noon: wBounds.noon
     }, wLat, wLng, wProfile);
     assert(wAdj.am.blocked || wAdj.am.horizonAngle >= 6, `Wasdale morning is blocked or steep (angle ${wAdj.am.horizonAngle}, blocked ${wAdj.am.blocked})`);
+
+    console.log('Saint-Jean-d\'Aulps valley uses terrain-adjusted sunrise and sunset bearings');
+    const vLat = 46.2355, vLng = 6.6545;
+    const vTz = 'Europe/Paris';
+    const vNoon = zonedNoon(2026, 11, 23, vTz);
+    const vTimes = SunCalc.getTimes(vNoon, vLat, vLng);
+    const vBounds = goldenHourBounds(vTimes, vLat, vLng, vTimes.sunrise, vTimes.sunset);
+    const vBearings = bearingsForSunWindows(vTimes.sunrise, vTimes.sunset, vLat, vLng);
+    const vProfile = profileFromElevation(elevAt, vLat, vLng, vBearings);
+    assert(vProfile.available, 'live Saint-Jean-d\'Aulps profile available');
+    const vAdj = applyTerrainBounds({
+        sunrise: vTimes.sunrise, sunset: vTimes.sunset,
+        amStart: vBounds.amStart, amEnd: vBounds.amEnd, pmStart: vBounds.pmStart, pmEnd: vBounds.pmEnd,
+        noon: vBounds.noon
+    }, vLat, vLng, vProfile);
+    assertEqual(formatTime(vAdj.localSunrise, vTz), '09:43', 'valley local sunrise');
+    assertEqual(formatTime(vAdj.localSunset, vTz), '14:50', 'valley local sunset');
+    assert(vAdj.am.blocked && vAdj.pm.blocked, 'valley golden hour stays behind the ridge');
+    const CARD16 = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+    const riseDir = eventDirectionText(vAdj.localSunrise, vTimes.sunrise, vLat, vLng, CARD16);
+    const setDir = eventDirectionText(vAdj.localSunset, vTimes.sunset, vLat, vLng, CARD16);
+    const astroRiseDir = eventDirectionText(null, vTimes.sunrise, vLat, vLng, CARD16);
+    const astroSetDir = eventDirectionText(null, vTimes.sunset, vLat, vLng, CARD16);
+    assertEqual(riseDir, 'SE 141°', 'terrain-adjusted sunrise bearing');
+    assertEqual(setDir, 'SSW 212°', 'terrain-adjusted sunset bearing');
+    assert(riseDir !== astroRiseDir, `sunrise bearing differs from astronomical ${astroRiseDir}`);
+    assert(setDir !== astroSetDir, `sunset bearing differs from astronomical ${astroSetDir}`);
+    assertEqual(eventDirectionText(null, vTimes.sunrise, vLat, vLng, CARD16), astroRiseDir, 'never-clears falls back to astronomical sunrise bearing');
+    const vBlockedPlay = playbackWindow('set', {
+        state: 'normal',
+        amStart: vAdj.amStart, amEnd: vAdj.amEnd, pmStart: vAdj.pmStart, pmEnd: vAdj.pmEnd,
+        astro: vBounds, terrain: vAdj
+    });
+    assertEqual(formatTime(new Date(vBlockedPlay.start), vTz), '16:01', 'valley evening playback starts at astronomical golden hour');
+    assertEqual(formatTime(new Date(vBlockedPlay.end), vTz), '16:51', 'valley evening playback ends at astronomical sunset');
+    assert(bearingAt(vAdj.localSunset, vLat, vLng) > 200 && bearingAt(vAdj.localSunset, vLat, vLng) < 220, 'local sunset azimuth is south-southwest');
 } else {
     console.log('skipping live DEM checks; curl or ffmpeg unavailable');
 }

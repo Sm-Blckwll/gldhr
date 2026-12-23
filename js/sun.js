@@ -18,7 +18,16 @@ export function bearingAt(time, lat, lng) {
 
 export function directionText(time, lat, lng, cardinals) {
     const b = bearingAt(time, lat, lng);
-    return `${cardinals[Math.round(b / 45) % 8]} ${Math.round(b)}\u00b0`;
+    const names = cardinals && cardinals.length ? cardinals : ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    const step = 360 / names.length;
+    return `${names[Math.round(b / step) % names.length]} ${Math.round(b)}\u00b0`;
+}
+
+/** Compass label at `time`, falling back to `fallbackTime` when the event never happens. */
+export function eventDirectionText(time, fallbackTime, lat, lng, cardinals) {
+    const use = time && !isNaN(new Date(time).getTime()) ? time : fallbackTime;
+    if (!use) return '';
+    return directionText(use, lat, lng, cardinals);
 }
 
 export function goldenHourBounds(times, lat, lng, sunrise, sunset) {

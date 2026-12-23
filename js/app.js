@@ -1,7 +1,8 @@
 import { getTimeZone, zonedNoon, formatTime, placeTodayParts as zonedTodayParts, sameZonedDay } from './time.js';
-import { asDate, apparentAltitude, bearingAt, directionText as sunDirectionText, goldenHourBounds } from './sun.js';
+import { asDate, apparentAltitude, bearingAt, directionText as sunDirectionText, eventDirectionText, goldenHourBounds } from './sun.js';
 import { fetchSkyQuality, ratingFor, skyTeaser, SKY_TTL_MS } from './weather.js';
 import { applyTerrainBounds, bearingsForSunWindows, loadHorizonProfile } from './terrain.js';
+import { playbackWindow, playbackFraction, playbackTime } from './preview.js';
 import { readSpots, saveSpot, removeSpot, isSaved } from './spots.js';
 import { readRecent, pushRecent } from './recent.js';
 
@@ -22,7 +23,7 @@ const isMobileLayout = () => window.matchMedia('(max-width: 899px) and (min-heig
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const CARDINALS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const CARDINALS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 
 const today = () => new Date();
 const date = new Date(today().getFullYear(), today().getMonth(), today().getDate(), 12);
@@ -249,22 +250,17 @@ const lgLoading = new Map();
 const lgMissing = new Set();
 
 function previewWindow(kind) {
-    if (!sunInfo || sunInfo.state !== 'normal') return null;
-    if (kind === 'day') {
-        const start = sunInfo.astroSunrise || sunInfo.sunrise, end = sunInfo.astroSunset || sunInfo.sunset;
-        if (!start || !end || end.getTime() <= start.getTime()) return null;
-        return { start: start.getTime(), end: end.getTime() };
-    }
-    if (kind === 'rise' && sunInfo.terrain && sunInfo.terrain.am && sunInfo.terrain.am.blocked) return null;
-    if (kind === 'set' && sunInfo.terrain && sunInfo.terrain.pm && sunInfo.terrain.pm.blocked) return null;
-    const start = kind === 'rise' ? sunInfo.amStart : sunInfo.pmStart;
-    const end = kind === 'rise' ? sunInfo.amEnd : sunInfo.pmEnd;
-    if (!start || !end || end.getTime() <= start.getTime()) return null;
-    return { start: start.getTime(), end: end.getTime() };
+    return playbackWindow(kind, sunInfo);
 }
 function previewTime() {
     const w = preview && previewWindow(preview.kind);
-    return w ? w.start + preview.f * (w.end - w.start) : null;
+    return w ? playbackTime(preview.f, w) : null;
+}
+function remapPreviewTime(prevMs) {
+    if (!preview || prevMs == null) return;
+    const w = previewWindow(preview.kind);
+    if (!w) return;
+    preview.f = playbackFraction(prevMs, w);
 }
 
 const LG_VS = `#version 300 es
@@ -765,14 +761,19 @@ function previewShow() {
         if (typeof hideLiveBeam === 'function') hideLiveBeam();
         return;
     }
-    const label = formatTime(new Date(previewTime()), sunInfo.timeZone);
+    const t = previewTime();
+    if (t === null) return;
+    const label = formatTime(new Date(t), sunInfo.timeZone);
     const w = previewWindow(preview.kind);
     if (preview.kind === 'rise' || preview.kind === 'set') {
         const card = pvCards[preview.kind];
-        card.style.setProperty('--f', preview.f.toFixed(4));
+        const f = Number.isFinite(preview.f) ? Math.min(1, Math.max(0, preview.f)) : 0;
+        preview.f = f;
+        card.style.setProperty('--f', f.toFixed(4));
         card.querySelector('.mini-pv').textContent = label;
-        const spanMin = Math.max(1, Math.round(((w && w.end - w.start) || 3600000) / 60000));
-        card.setAttribute('aria-valuenow', String(Math.round(preview.f * spanMin)));
+        const spanMs = w && w.end > w.start ? w.end - w.start : 0;
+        const spanMin = Math.max(1, Math.round(spanMs / 60000));
+        card.setAttribute('aria-valuenow', String(Math.round(f * spanMin)));
         card.setAttribute('aria-valuetext', label);
     }
     previewRay();
@@ -802,7 +803,7 @@ function previewCard(kind, on) {
 function previewSeek(f) {
     if (!preview) return;
     previewStop();
-    preview.f = Math.min(1, Math.max(0, f));
+    preview.f = Number.isFinite(f) ? Math.min(1, Math.max(0, f)) : 0;
     previewShow();
 }
 
@@ -829,8 +830,8 @@ function previewStop() {
 }
 function previewPlay() {
     if (lgPlay) { previewStop(); return; }
-    if (!preview) return;
-    if (preview.f >= 1) preview.f = 0;
+    if (!preview || !previewWindow(preview.kind)) return;
+    if (!Number.isFinite(preview.f) || preview.f >= 1) preview.f = 0;
     lgPlay = { from: preview.f, t0: performance.now(), raf: 0 };
     const ic = pvCards[preview.kind] && pvCards[preview.kind].querySelector('.mini-ic');
     if (ic) {
@@ -1169,8 +1170,26 @@ document.addEventListener('keydown', e => {
 el('tipsBtn').addEventListener('click', () => { clearTimeout(tourTimer); setTimeout(startTour, 80); });
 
 if ('serviceWorker' in navigator) {
+    const hadController = !!navigator.serviceWorker.controller;
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || refreshing) return;
+        try {
+            if (sessionStorage.getItem('ghm-sw-reload') === '1') return;
+            sessionStorage.setItem('ghm-sw-reload', '1');
+        } catch (e) { }
+        refreshing = true;
+        window.location.reload();
+    });
     navigator.serviceWorker.register('/service-worker.js')
-        .then(registration => console.log('Service Worker registered with scope:', registration.scope))
+        .then(registration => {
+            console.log('Service Worker registered with scope:', registration.scope);
+            const check = () => { registration.update().catch(() => {}); };
+            window.addEventListener('pageshow', check);
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) check();
+            });
+        })
         .catch(error => console.log('Service Worker registration failed:', error));
 }
 
@@ -1497,6 +1516,9 @@ function syncUrl(center) {
 function directionText(time, lat, lng) {
     return sunDirectionText(time, lat, lng, CARDINALS);
 }
+function eventDirection(localTime, astroTime, lat, lng) {
+    return eventDirectionText(localTime, astroTime, lat, lng, CARDINALS);
+}
 
 function setText(node, value) {
     if (node.textContent !== value) node.textContent = value;
@@ -1548,8 +1570,8 @@ function renderSunWindows(info, timeZone) {
     setWindowTimes(refs.pmFrom, refs.pmTo, pmFrom, pmTo, pmBlocked);
     refs.miniAm.classList.toggle('is-blocked', amBlocked);
     refs.miniPm.classList.toggle('is-blocked', pmBlocked);
-    refs.miniAm.setAttribute('aria-label', amBlocked ? 'Morning golden hour blocked by terrain' : 'Morning golden hour');
-    refs.miniPm.setAttribute('aria-label', pmBlocked ? 'Evening golden hour blocked by terrain' : 'Evening golden hour');
+    refs.miniAm.setAttribute('aria-label', amBlocked ? 'Morning golden hour behind a ridge. Play the sunrise light across the landscape.' : 'Morning golden hour');
+    refs.miniPm.setAttribute('aria-label', pmBlocked ? 'Evening golden hour behind a ridge. Play the sunset light across the landscape.' : 'Evening golden hour');
     info.changedAm = changedAm;
     info.changedPm = changedPm;
 
@@ -1557,8 +1579,8 @@ function renderSunWindows(info, timeZone) {
     const setBlocked = !!(info.terrain && info.terrain.available && !info.terrain.localSunset);
     setText(refs.sunriseTime, riseBlocked ? 'Behind ridge' : formatTime(info.sunrise, timeZone));
     setText(refs.sunsetTime, setBlocked ? 'Behind ridge' : formatTime(info.sunset, timeZone));
-    const riseDir = directionText(info.astroSunrise || info.sunrise, info.lat, info.lng);
-    const setDir = directionText(info.astroSunset || info.sunset, info.lat, info.lng);
+    const riseDir = eventDirection(riseBlocked ? null : (info.terrain && info.terrain.localSunrise) || info.sunrise, info.astroSunrise || info.sunrise, info.lat, info.lng);
+    const setDir = eventDirection(setBlocked ? null : (info.terrain && info.terrain.localSunset) || info.sunset, info.astroSunset || info.sunset, info.lat, info.lng);
     setDirText(refs.sunriseDir, riseDir);
     setDirText(refs.sunsetDir, setDir);
 
@@ -1574,6 +1596,7 @@ async function scheduleTerrain() {
         return;
     }
     const { lat, lng, astroSunrise, astroSunset, astro, timeZone } = sunInfo;
+    const keepPreviewMs = preview ? previewTime() : null;
     scheduleSky();
     try {
         const bearings = bearingsForSunWindows(astroSunrise, astroSunset, lat, lng);
@@ -1597,11 +1620,17 @@ async function scheduleTerrain() {
             sunInfo.sunrise = adjusted.localSunrise || astroSunrise;
             sunInfo.sunset = adjusted.localSunset || astroSunset;
         }
+        arrowTimes = {
+            rise: adjusted.available && !adjusted.localSunrise ? astroSunrise : (sunInfo.sunrise || astroSunrise),
+            set: adjusted.available && !adjusted.localSunset ? astroSunset : (sunInfo.sunset || astroSunset)
+        };
+        renderSunArrows(map.getCenter());
         const signature = renderSunWindows(sunInfo, timeZone);
         if (signature !== lastSignature) {
             if (sunInfo.changedAm) pop(refs.miniAm);
             if (sunInfo.changedPm) pop(refs.miniPm);
         }
+        remapPreviewTime(keepPreviewMs);
         drawArc();
         updateNow();
         syncGoldenPreview();
@@ -1619,6 +1648,7 @@ async function scheduleTerrain() {
 function calculateGoldenHour(latlng) {
     const { lat, lng } = latlng;
     const { timeZone, times } = getSunTimes(lat, lng);
+    const keepPreviewMs = preview ? previewTime() : null;
 
     const sunrise = asDate(times.sunrise);
     const sunset = asDate(times.sunset);
@@ -1670,6 +1700,7 @@ function calculateGoldenHour(latlng) {
         }
     }
 
+    remapPreviewTime(keepPreviewMs);
     drawArc();
     updateNow();
     syncGoldenPreview();
@@ -1891,6 +1922,7 @@ function bindPin(node, kind) {
             node.setPointerCapture?.(e.pointerId);
         }
         const r = node.getBoundingClientRect();
+        if (!(r.width > 0)) return;
         previewSeek((e.clientX - r.left) / r.width);
     });
     node.addEventListener('pointerup', e => {

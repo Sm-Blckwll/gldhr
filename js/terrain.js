@@ -10,6 +10,9 @@ export const EYE_HEIGHT_M = 1.7;
 export const FLAT_HORIZON_DEG = 0.55;
 export const GOLDEN_TOP_DEG = 6;
 export const ASTRO_HORIZON_DEG = -0.833;
+/** Near-pin samples share the observer's zoom-12 DEM. Ignore sub-noise bumps from interpolation. */
+export const NEAR_FIELD_KM = 0.1;
+export const NEAR_FIELD_NOISE_M = 3.5;
 
 const TILE_CACHE = new Map();
 const TILE_LOADING = new Map();
@@ -108,11 +111,15 @@ export function horizonAlongRay(elevAt, lat, lng, bearingDeg, observerElevM, ran
     let peakKm = 0;
     let peakElev = observerElevM;
     let samples = 0;
+    const observerGround = observerElevM - EYE_HEIGHT_M;
     for (const distKm of sampleDistancesKm(rangeKm)) {
         const pt = destinationPoint(lat, lng, bearingDeg, distKm);
         const h = elevAt(pt.lat, pt.lng, distKm);
         if (!Number.isFinite(h)) continue;
         samples++;
+        // 40 m / 80 m samples sit on the same zoom-12 surface as the observer.
+        // A few metres of bilinear noise on a crest must not look like a ridge.
+        if (distKm <= NEAR_FIELD_KM && h <= observerGround + NEAR_FIELD_NOISE_M) continue;
         const ang = horizonAngleDeg(observerElevM, h, distKm * 1000);
         if (ang > best) {
             best = ang;
@@ -465,7 +472,8 @@ export async function loadHorizonProfile(lat, lng, bearings, rangeKm = RANGE_KM)
             return value;
         }
         const elevAt = (la, ln, distKm) => {
-            const z = distKm <= 0 ? 12 : zoomForDistanceKm(distKm);
+            // Observer and the first 40 m / 80 m ray samples all use zoom 12.
+            const z = !distKm || distKm < 4.2 ? 12 : zoomForDistanceKm(distKm);
             return elevationFromTiles((zz, x, y) => loaded.get(`${zz}/${x}/${y}`) || null, la, ln, z);
         };
         const value = profileFromElevation(elevAt, lat, lng, bearings, rangeKm);
