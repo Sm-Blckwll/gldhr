@@ -752,6 +752,7 @@ function bldRaster() {
 
 function previewShow() {
     const on = !!preview && !!previewWindow(preview.kind);
+    el('sunArrows').classList.toggle('is-preview', on);
     placePreviewDot();
     previewCard('rise', on && preview.kind === 'rise');
     previewCard('set', on && preview.kind === 'set');
@@ -2027,12 +2028,10 @@ function svgEl(name, attrs) {
 }
 
 function buildChevron(kind, angle, bearing, tip) {
-    const half = 32 * Math.PI / 180;
-    const arm = 12;
-    const back = tip - arm * Math.cos(half);
-    const side = arm * Math.sin(half);
-    const shaftFrom = Math.max(16, tip - 26);
-    const d = `M${shaftFrom.toFixed(2)} 0L${(back - 1).toFixed(2)} 0M${back.toFixed(2)} ${(-side).toFixed(2)}L${tip} 0L${back.toFixed(2)} ${side.toFixed(2)}`;
+    const half = 55 * Math.PI / 180;
+    const back = tip - 9.5 * Math.cos(half);
+    const side = 9.5 * Math.sin(half);
+    const d = `M${back.toFixed(2)} ${(-side).toFixed(2)}L${tip} 0L${back.toFixed(2)} ${side.toFixed(2)}`;
     const g = svgEl('g', { class: 'sun-chevron sun-chevron--' + kind, transform: `rotate(${angle.toFixed(2)})` });
     g.dataset.bearing = bearing.toFixed(1);
     g.dataset.angle = angle.toFixed(1);
