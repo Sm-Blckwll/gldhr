@@ -58,7 +58,7 @@
     "weather"
   ],
   "dir": "auto",
-  "lang": "en",
+  "lang": "en-GB",
   "orientation": "any",
   "display_override": ["fullscreen", "standalone", "minimal-ui"],
   "prefer_related_applications": false
