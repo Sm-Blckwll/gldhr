@@ -192,10 +192,13 @@
     <div id="skyGlow" class="sky-glow" aria-hidden="true"></div>
     <div class="map-centre" aria-hidden="true"><i class="map-centre-dot"></i></div>
     <div id="tourScrim" class="tour-scrim" hidden></div>
-    <div id="tourCard" class="tour-card glass" role="dialog" aria-modal="true" aria-labelledby="tourTitle" tabindex="-1" hidden>
-      <h2 id="tourTitle" class="tour-title">See golden hour anywhere</h2>
-      <img id="tourGif" class="tour-gif" src="/assets/tour/showcase.gif" alt="Golden Hour Map showing morning and evening times, the Golden Light score and sun path, the calendar, and 3D building shadows">
-      <button id="tourNext" class="tour-btn tour-btn-main" type="button">Start exploring</button>
+    <div id="tourCard" class="tour-card" role="dialog" aria-modal="true" aria-labelledby="tourTitle" tabindex="-1" hidden>
+      <h2 id="tourTitle" class="sr-only">See golden hour anywhere</h2>
+      <div class="tour-preview">
+        <img id="tourGif" class="tour-gif" src="/assets/tour/showcase.gif" alt="Golden Hour Map over the Dolomites, playing the sunset light across the peaks and opening the sunset quality sheet">
+        <button id="tourClose" class="tour-close glass" type="button" aria-label="Close">×</button>
+      </div>
+      <button id="tourNext" class="tour-btn tour-btn-main glass" type="button">Start exploring</button>
     </div>
 
     <div id="tools" class="tools">
