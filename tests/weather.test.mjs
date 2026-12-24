@@ -333,6 +333,7 @@ resetSkyCache();
         ok: true,
         json: async () => ([{ hourly: local }, { hourly: horizon }, { hourly: horizon }])
     });
+    freeze('2026-12-23T12:00:00Z');
     try {
         const result = await fetchSkyQuality(51.5, -0.12, new Date(2026, 11, 23, 12), 'Europe/London', {
             sunrise: new Date('2026-12-23T08:05:00Z'),
@@ -349,6 +350,7 @@ resetSkyCache();
         const open = scoreEvent(sample(), 0, 90, 'rise');
         assert(result.am.score < open.score, 'null distant cloud does not award the open-horizon bonus');
     } finally {
+        unfreeze();
         globalThis.fetch = originalFetch;
         resetSkyCache();
     }
@@ -379,6 +381,7 @@ resetSkyCache();
             hourly: hours('2026-12-23', { low: null, mid: null, high: null, vis: null, precip: null, rh: null })
         })
     });
+    freeze('2026-12-23T12:00:00Z');
     try {
         const result = await fetchSkyQuality(51.5, -0.12, new Date(2026, 11, 23, 12), 'Europe/London', {
             sunrise: new Date('2026-12-23T08:05:00Z'),
@@ -391,6 +394,7 @@ resetSkyCache();
         assertEqual(result.available, false, 'all-null forecast is unavailable');
         assert(result.am == null && result.pm == null, 'no Fair 43/56 fallback scores');
     } finally {
+        unfreeze();
         globalThis.fetch = originalFetch;
         resetSkyCache();
     }

@@ -1098,6 +1098,7 @@ const TOUR_KEY = 'ghm-tour-done';
 const tourCard = el('tourCard');
 const tourScrim = el('tourScrim');
 const tourNext = el('tourNext');
+const tourClose = el('tourClose');
 let tourTimer = null, tourPoll = null, tourReturn = null;
 
 function tourDone() {
@@ -1156,6 +1157,7 @@ function maybeStartTour() {
     tourTimer = setTimeout(startTour, reducedMotion() ? 250 : 700);
 }
 tourNext.addEventListener('click', () => endTour(true));
+if (tourClose) tourClose.addEventListener('click', () => endTour(true));
 if (tourScrim) tourScrim.addEventListener('click', () => endTour(true));
 document.addEventListener('keydown', e => {
     if (!tourOpen) return;
@@ -1163,7 +1165,12 @@ document.addEventListener('keydown', e => {
     if (!tourCard.contains(document.activeElement)) return;
     if (e.key === 'Tab') {
         e.preventDefault();
-        tourNext.focus({ preventScroll: true });
+        const items = [tourClose, tourNext].filter(Boolean);
+        const i = items.indexOf(document.activeElement);
+        const next = e.shiftKey
+            ? items[(i <= 0 ? items.length : i) - 1]
+            : items[(i + 1) % items.length];
+        next.focus({ preventScroll: true });
     }
 }, true);
 el('tipsBtn').addEventListener('click', () => { clearTimeout(tourTimer); setTimeout(startTour, 80); });
