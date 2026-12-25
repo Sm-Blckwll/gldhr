@@ -230,8 +230,11 @@ assert(blockedScore.score < 50, `blocked valley stays below Good (got ${blockedS
 assert(ratingFor(blockedScore.score).label !== 'Great' && ratingFor(blockedScore.score).label !== 'Epic', 'blocked valley is never Great or Epic');
 assert(/ridge/i.test(blockedScore.detail), `blocked explanation names the ridge: ${blockedScore.detail}`);
 assert(/steep/i.test(blockedScore.detail), `blocked explanation still says steep: ${blockedScore.detail}`);
+assert(/^A steep ridge blocks direct golden-hour sun/i.test(blockedScore.detail), `blocked explanation leads with the ridge: ${blockedScore.detail}`);
 assert(/higher ground/i.test(partialScore.detail), `3° shortened explanation names higher ground: ${partialScore.detail}`);
+assert(/Higher ground delays direct morning light\.$/i.test(partialScore.detail), `3° terrain note comes at the end: ${partialScore.detail}`);
 assert(!/steep|ridge/i.test(partialScore.detail), `3° horizon must not say steep or ridge: ${partialScore.detail}`);
+assert(!/\b(eastern|western|east|west)\b/i.test(blockedScore.detail + partialScore.detail), 'terrain explanations have no compass directions');
 assert(!/%/.test(blockedScore.detail) && !/%/.test(partialScore.detail), 'terrain explanations contain no percentages');
 assertEqual(skyTeaser(blockedScore), 'Behind the eastern ridge', 'blocked pill teaser');
 assert(/higher ground delays sunrise/i.test(skyTeaser(partialScore)), `3° morning pill names higher ground: ${skyTeaser(partialScore)}`);
