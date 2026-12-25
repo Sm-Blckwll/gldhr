@@ -272,11 +272,6 @@ const SHORT_DIR = {
     southern: 'S', 'south-western': 'SW', western: 'W', 'north-western': 'NW'
 };
 
-const TO_THE_DIR = {
-    northern: 'north', 'north-eastern': 'north-east', eastern: 'east', 'south-eastern': 'south-east',
-    southern: 'south', 'south-western': 'south-west', western: 'west', 'north-western': 'north-west'
-};
-
 /** Horizons at or above this angle read as a steep ridge; gentler banks are higher ground. */
 const STEEP_HORIZON_DEG = 5;
 
@@ -316,11 +311,6 @@ function terrainHorizonIsSteep(terrain) {
     return Number.isFinite(deg) && deg >= STEEP_HORIZON_DEG;
 }
 
-function higherGroundTo(bearing, kind) {
-    const named = compassName(bearing);
-    return TO_THE_DIR[named] || (kind === 'rise' ? 'east' : 'west');
-}
-
 /** One-line British English takeaway for the collapsed score pill. */
 export function skyTeaser(q) {
     if (!q) return '';
@@ -352,32 +342,21 @@ function sampleHasCore(sample) {
         .some(v => Number.isFinite(v));
 }
 
-function horizonPhrase(status, dir) {
-    if (status === 'open') return `an open ${dir} horizon`;
-    if (status === 'patchy') return `a patchy ${dir} horizon`;
-    if (status === 'blocked') return `heavy cloud on the ${dir} horizon`;
+function horizonLead(status) {
+    if (status === 'open') return 'a clear horizon';
+    if (status === 'patchy') return 'patchy cloud on the horizon';
+    if (status === 'blocked') return 'heavy cloud on the horizon';
     return '';
 }
 
-function sentenceCase(text) {
-    if (!text) return '';
-    return text.charAt(0).toUpperCase() + text.slice(1);
+function withHorizon(lead, status) {
+    const hz = horizonLead(status);
+    return hz ? `${lead} with ${hz}` : lead;
 }
 
-function terrainCutsLight(terrain) {
-    if (!terrain || terrain.available === false) return false;
-    return !!(terrain.blocked || terrain.shortened || terrainLostFraction(terrain) > 0.08);
-}
-
-/** Distant low-cloud wording. Terrain-cut windows talk about sky, never an open horizon. */
-function distantSkyPhrase(status, dir, terrain) {
-    if (!status) return '';
-    if (terrainCutsLight(terrain)) {
-        if (status === 'open') return `clearer ${dir} skies`;
-        if (status === 'patchy') return `patchy ${dir} skies`;
-        return `cloudy ${dir} skies`;
-    }
-    return horizonPhrase(status, dir);
+function andHorizon(status) {
+    const hz = horizonLead(status);
+    return hz ? ` and ${hz}` : '';
 }
 
 function terrainLostFraction(terrain) {
@@ -409,24 +388,32 @@ function applyTerrainScore(score, sample, terrain) {
 
 const FLAT_TERRAIN_DEG = 0.55;
 
-function terrainLead(terrain, kind, bearing) {
+function terrainNote(terrain, kind) {
     if (!terrain || terrain.available === false) return '';
-    const ridge = kind === 'rise' ? 'eastern' : 'western';
     if (terrainWindowBlocked(terrain)) {
-        return `A steep ${ridge} ridge blocks direct golden-hour sun`;
+        return 'A steep ridge blocks direct golden-hour sun';
     }
     if (terrain.shortened || terrainLostFraction(terrain) > 0.08) {
         if (terrainHorizonIsSteep(terrain)) {
             return kind === 'rise'
-                ? `A steep ${ridge} ridge delays direct morning light`
-                : `A steep ${ridge} ridge cuts sunset short`;
+                ? 'A steep ridge delays direct morning light'
+                : 'A steep ridge cuts sunset short';
         }
-        const to = higherGroundTo(bearing, kind);
         return kind === 'rise'
-            ? `Higher ground to the ${to} delays direct morning light`
-            : `Higher ground to the ${to} cuts sunset short`;
+            ? 'Higher ground delays direct morning light'
+            : 'Higher ground cuts sunset short';
     }
     return '';
+}
+
+function hazeCloudLead(high, mid, canvas, cloudless) {
+    if (canvas) {
+        if (high >= 25 && high <= 75 && mid >= 15) return 'Patchy high and mid cloud';
+        if (high >= 25 && high <= 75) return 'Patchy high cloud';
+        return 'Patchy mid cloud';
+    }
+    if (cloudless) return 'Clear sky';
+    return 'Mixed cloud';
 }
 
 function explain(sample, horizonLow, bearing, kind, score, terrain) {
@@ -436,18 +423,17 @@ function explain(sample, horizonLow, bearing, kind, score, terrain) {
     const visKm = Number.isFinite(sample.vis) ? sample.vis / 1000 : NaN;
     const precip = Number.isFinite(sample.precip) ? sample.precip : 0;
     const rh = sample.rh;
-    const dir = compassName(bearing) || (kind === 'rise' ? 'eastern' : 'western');
     const canvas = (high >= 25 && high <= 75) || (mid >= 15 && mid <= 55);
     const cloudless = high < 12 && mid < 12 && low < 18;
     const status = horizonStatus(horizonLow);
     const horizonOpen = status === 'open';
-    const terrainAware = terrainCutsLight(terrain);
-    const hz = distantSkyPhrase(status, dir, terrain);
     const rhN = Number.isFinite(rh) ? Math.round(rh) : null;
     const haze = score < 70 && ((rhN != null && rhN > 88) || (Number.isFinite(visKm) && visKm < 8));
     const crisp = Number.isFinite(visKm) && visKm >= 15 && !(rhN != null && rhN > 70);
     const dryAir = crisp || (Number.isFinite(visKm) && visKm >= 10 && rhN != null && rhN <= 65);
-    const ridge = terrainLead(terrain, kind, bearing);
+    const ridge = terrainNote(terrain, kind);
+    const moist = rhN != null && rhN > 88 ? 'Moist air' : 'Hazy air';
+    const hazeTail = haze ? ' Damp, hazy air will dull any glow.' : '';
 
     if (ridge && (terrain.blocked || terrainLostFraction(terrain) >= 0.98)) {
         const colourStillPossible = canvas && low < 65 && precip < 0.4 && !(Number.isFinite(visKm) && visKm < 3);
@@ -457,89 +443,61 @@ function explain(sample, horizonLow, bearing, kind, score, terrain) {
 
     const foggy = Number.isFinite(visKm) && visKm < 3;
     const distantBlocked = status === 'blocked';
+    const lightShowers = precip >= 0.1 && precip < 0.4 && horizonOpen && canvas && low < 45;
     let sky;
-    if (precip >= 0.4 && !(precip < 1 && horizonOpen && canvas && low < 45)) {
-        if (!hz) sky = 'Rain is likely to wash out the colour.';
-        else if (terrainAware || distantBlocked) sky = `Rain is likely to wash out the colour, with ${hz}.`;
-        else sky = `Rain is likely to wash out the colour over ${hz}.`;
-    } else if (precip >= 0.1 && horizonOpen && canvas && low < 45) {
-        sky = hz
-            ? (terrainAware
-                ? `Light showers, but broken upper cloud may still catch colour, with ${hz}.`
-                : `Light showers, but broken upper cloud may still catch colour over ${hz}.`)
-            : 'Light showers, but broken upper cloud may still catch colour.';
+    if (precip >= 0.4) {
+        sky = `${withHorizon('Rain', status)}. It is likely to wash out any colour.`;
+    } else if (lightShowers) {
+        sky = 'Light showers, with broken upper cloud and a clear horizon. Gaps in the cloud could still catch brief colour.';
     } else if (precip >= 0.1) {
-        sky = hz
-            ? `Light rain is likely to mute the colour, with ${hz}.`
-            : 'Light rain is likely to mute the colour.';
-    } else if (foggy && low < 70) {
-        sky = hz
-            ? `Fog or mist is likely to hide the sun, with poor visibility and ${hz}.`
-            : 'Fog or mist is likely to hide the sun, with poor visibility.';
-    } else if (low >= 70 || foggy) {
-        const foggyLow = foggy && low >= 70;
-        const lead = foggyLow ? 'Fog or mist and thick low cloud' : 'Thick low cloud';
-        const verb = foggyLow ? 'are' : 'is';
-        if (!hz) {
-            sky = foggyLow
-                ? `${lead} ${verb} likely to hide the sun, with poor visibility.`
-                : `${lead} ${verb} likely to hide the sun.`;
-        } else if (terrainAware || !distantBlocked) {
-            sky = foggyLow
-                ? `${lead} ${verb} likely to hide the sun, even with ${hz} and poor visibility.`
-                : `${lead} ${verb} likely to hide the sun, even with ${hz}.`;
-        } else if (foggyLow) {
-            sky = `${lead} ${verb} likely to hide the sun, with poor visibility and ${hz}.`;
+        sky = `${withHorizon('Light rain', status)}. Colour is likely to stay muted.`;
+    } else if (foggy) {
+        const lead = low >= 70 ? 'Fog or mist and thick low cloud' : 'Fog or mist';
+        sky = `${lead} with poor visibility${andHorizon(status)}. The sun is likely to stay hidden.`;
+    } else if (low >= 70) {
+        if (status === 'blocked') {
+            sky = 'Thick low cloud overhead and heavy cloud on the horizon. The sun is likely to stay hidden.';
+        } else if (status === 'open') {
+            sky = 'Thick low cloud overhead, even with a clear horizon. The sun is likely to stay hidden.';
+        } else if (status === 'patchy') {
+            sky = 'Thick low cloud overhead, even with patchy cloud on the horizon. The sun is likely to stay hidden.';
         } else {
-            sky = `Thick low cloud and ${hz} are likely to hide the sun.`;
+            sky = 'Thick low cloud overhead. The sun is likely to stay hidden.';
         }
     } else if (distantBlocked) {
-        const hazeTail = haze ? ', with damp, hazy air dulling any glow' : '';
-        const hazeAnd = haze ? ' and damp, hazy air dulling any glow' : '';
         if (low >= 40) {
-            sky = terrainAware
-                ? `Heavy low cloud and ${hz} are likely to hide the sun${hazeTail}.`
-                : `Heavy low cloud is likely to hide the sun, with ${hz}${hazeAnd}.`;
-        } else if (terrainAware) {
-            sky = haze
-                ? `Low cloud with ${hz} may hide the sun, and damp, hazy air will dull any glow.`
-                : `Low cloud with ${hz} may hide the sun.`;
+            sky = `Low cloud and heavy cloud on the horizon. The sun is likely to stay hidden.${hazeTail}`;
         } else {
-            sky = `${sentenceCase(hz)} may hide the sun${hazeTail}.`;
+            sky = `Heavy cloud on the horizon. It may block the sun as it gets low.${hazeTail}`;
         }
     } else if (haze) {
-        const cloudBit = canvas
-            ? (high >= 25 && high <= 75 && mid >= 15 ? 'Patchy high and mid cloud' : high >= 25 && high <= 75 ? 'Patchy high cloud' : 'Patchy mid cloud')
-            : cloudless ? 'A clear sky' : 'Broken cloud';
-        const hzBit = hz ? ` with ${hz}` : '';
-        const moist = rhN != null && rhN > 88 ? 'moist air' : 'hazy air';
-        sky = `${cloudBit}${hzBit}, though ${moist} will soften the reds and golds.`;
+        sky = `${withHorizon(hazeCloudLead(high, mid, canvas, cloudless), status)}. ${moist} is likely to soften the reds and golds.`;
     } else if (canvas && low < 40 && horizonOpen) {
         const cloud = high >= 25 && high <= 75 ? 'Broken high cloud' : 'Broken mid cloud';
-        const air = dryAir
-            ? (terrainAware && hz ? ' and clear, dry air for vivid reds and golds' : ', with clear, dry air for vivid reds and golds')
-            : '';
-        sky = hz
-            ? (terrainAware
-                ? `${cloud} to catch warm colour, with ${hz}${air}.`
-                : `${cloud} to catch warm colour over ${hz}${air}.`)
-            : `${cloud} to catch warm colour${air}.`;
+        sky = dryAir
+            ? `${cloud} with a clear horizon. Clear, dry air should bring vivid reds and golds.`
+            : `${cloud} with a clear horizon. Good conditions for warm, colourful light.`;
     } else if (canvas && low < 40 && status === 'patchy') {
         const cloud = high >= 25 && high <= 75 ? 'High cloud' : 'Mid cloud';
-        sky = hz
-            ? (terrainAware
-                ? `${cloud} may still catch colour, though ${hz} look uneven.`
-                : `${cloud} may still catch colour, though ${hz} is uneven.`)
-            : `${cloud} may still catch colour.`;
+        sky = `${cloud} with patchy cloud on the horizon. Warm colour is still possible, though cloud may block the sun at times.`;
+    } else if (canvas && low < 40) {
+        const cloud = high >= 25 && high <= 75 ? 'Broken high cloud' : 'Broken mid cloud';
+        sky = dryAir
+            ? `${cloud}. Clear, dry air should bring vivid reds and golds.`
+            : `${cloud}. Good conditions for warm, colourful light.`;
     } else if (cloudless) {
-        const hzBit = hz ? ` with ${hz}` : '';
-        const air = crisp ? ' and crisp visibility' : '';
-        sky = `Clear sky${hzBit}${air} — clean golden light, though softer colour without high cloud.`;
+        const lead = crisp
+            ? 'Clear sky with crisp visibility'
+            : withHorizon('Clear sky', status);
+        sky = `${lead}. Expect clean golden light, though softer colour without high cloud.`;
+    } else if (status === 'patchy') {
+        sky = 'Mixed cloud and patchy cloud on the horizon. Brief breaks of golden light are possible, though colour could be hit and miss.';
+    } else if (status === 'open') {
+        sky = 'Mixed cloud with a clear horizon. Brief breaks of golden light are possible, though colour could be hit and miss.';
     } else {
-        const hzBit = hz ? (terrainAware ? ` with ${hz}` : ` over ${hz}`) : '';
-        sky = `Broken cloud${hzBit}: colour may flare in gaps, then fade.`;
+        sky = 'Mixed cloud. Brief breaks of golden light are possible, though colour could be hit and miss.';
     }
-    return ridge ? `${ridge}. ${sky}` : sky;
+    return ridge ? `${sky} ${ridge}.` : sky;
 }
 
 /**

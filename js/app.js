@@ -229,11 +229,13 @@ const BUILDINGS = {
     MAX_M: 120,
     RES: 1,
     EXAGGERATION: 1,
-    CAST_M: 1400,
+    CAST_M: 300,
     CAST_STEPS: 96,
     SHADE: 0.72,
     PENUMBRA_DEG: 1.1,
     FADE_MS: 600,
+    FADE_FROM: 0.42,
+    MIN_ALT_DEG: 3.5,
     BIAS_M: 1.2
 };
 map.createPane('terrain');
@@ -308,24 +310,30 @@ float tanA = hz > 0.001 ? uSun.z / hz / uEx : 0.0;
 float bs = 0.0;
 if (uBld > 0.0 && hz > 0.001) {
     float bh = bld(p);
-    float eb = e0 + bh, reachM = uBCast;
-    if (tanA > 0.012) reachM = min(uBCast, (uBMax + 8.0) / tanA);
-    float reach = reachM / mpx;
+    float eb = e0 + bh;
+    float bTan = max(tanA, ${Math.tan(BUILDINGS.MIN_ALT_DEG * Math.PI / 180).toFixed(6)});
+    float reachM = min(uBCast, (uBMax + 8.0) / max(bTan, 0.001));
+    float hitM = 0.0;
     for (int i = 1; i <= BSTEPS; i++) {
         float s = float(i) / float(BSTEPS);
         float distM = s * s * reachM;
         float dist = distM / mpx;
-        float ray = eb + distM * tanA;
+        float ray = eb + distM * bTan;
         if (ray > uMax + uBMax) break;
         vec2 q = p + d * dist;
         float b = bld(q);
         if (b > 0.45) {
             float rise = elev(q) + b - ray;
-            if (rise > uBBias) bs = max(bs, (rise - uBBias) * uEx / distM / uBPen);
+            if (rise > uBBias) {
+                float contrib = (rise - uBBias) * uEx / distM / uBPen;
+                if (contrib > bs) { bs = contrib; hitM = distM; }
+            }
             if (bs >= 1.0) break;
         }
     }
-    bs = clamp(bs, 0.0, 1.0) * uBShade * uBld;
+    bs = clamp(bs, 0.0, 1.0);
+    if (hitM > 0.0) bs *= 1.0 - smoothstep(uBCast * ${BUILDINGS.FADE_FROM}, uBCast, hitM);
+    bs *= uBShade * uBld;
 }
 float shade = 0.0, light = 0.0;
 if (land > 0.0) {

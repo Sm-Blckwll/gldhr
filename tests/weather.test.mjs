@@ -147,21 +147,26 @@ if (hazyGreat.score >= 70) {
     assert(!/hazy|moist air|humidity/i.test(hazyGreat.detail), `Great/Amazing score should not use hazy copy: ${hazyGreat.score} ${hazyGreat.detail}`);
 }
 
+const COMPASS_RE = /\b(north(?:ern|-eastern|-western)?|south(?:ern|-eastern|-western)?|east(?:ern)?|west(?:ern)?|north-east|north-west|south-east|south-west)\b/i;
+
 const clearOpen = scoreEvent(sample({ low: 5, mid: 5, high: 5, vis: 22000, rh: 55, precip: 0 }), 10, 225, 'set');
 assert(/clear sky/i.test(clearOpen.detail), `clear sky copy: ${clearOpen.detail}`);
-assert(/open south-western horizon/i.test(clearOpen.detail), `clear sky names the open horizon: ${clearOpen.detail}`);
+assert(/crisp visibility|clear horizon/i.test(clearOpen.detail), `clear sky names visibility or a clear horizon: ${clearOpen.detail}`);
+assert(!COMPASS_RE.test(clearOpen.detail), `clear sky copy has no compass: ${clearOpen.detail}`);
 
 const blockedLow = scoreEvent(sample({ low: 55, mid: 10, high: 10, vis: 7000, rh: 92, precip: 0 }), 80, 135, 'rise');
 assertEqual(blockedLow.horizon, 'blocked', '80% horizon chip stays blocked');
-assert(/heavy cloud on the south-eastern horizon/i.test(blockedLow.detail), `distant blocked copy names heavy cloud: ${blockedLow.detail}`);
+assert(/heavy cloud on the horizon/i.test(blockedLow.detail), `distant blocked copy names heavy cloud: ${blockedLow.detail}`);
 assert(/low cloud/i.test(blockedLow.detail), `blocked copy mentions low cloud: ${blockedLow.detail}`);
 assert(!/blocked [a-z-]+ horizon/i.test(blockedLow.detail), `distant cloud must not be called a blocked horizon: ${blockedLow.detail}`);
 assert(!/\bopen\b/i.test(blockedLow.detail), 'blocked copy does not say open');
+assert(!COMPASS_RE.test(blockedLow.detail), `blocked copy has no compass: ${blockedLow.detail}`);
 assertEqual(skyTeaser(blockedLow), 'Low cloud, cloudy SE horizon', `blocked pill uses cloudy wording: ${skyTeaser(blockedLow)}`);
 
 const canvasOpen = scoreEvent(sample({ low: 10, mid: 20, high: 45, vis: 20000, rh: 55, precip: 0 }), 10, 270, 'set');
 assert(/high cloud/i.test(canvasOpen.detail), `canvas copy mentions high cloud: ${canvasOpen.detail}`);
-assert(/open western horizon/i.test(canvasOpen.detail), `canvas copy names the open horizon: ${canvasOpen.detail}`);
+assert(/clear horizon/i.test(canvasOpen.detail), `canvas copy names the clear horizon: ${canvasOpen.detail}`);
+assert(!COMPASS_RE.test(canvasOpen.detail), `canvas copy has no compass: ${canvasOpen.detail}`);
 assert(!/%/.test(clearOpen.detail) && !/%/.test(blockedLow.detail) && !/%/.test(canvasOpen.detail), 'sample explanations contain no percentages');
 
 console.log('synthetic scenario sweep has no chip/copy/score contradictions');
@@ -189,7 +194,7 @@ for (const low of lows) {
                         assert(!/hazy|moist air|humidity/i.test(q.detail), `Great+ should not say hazy: ${q.detail}`);
                     }
                     if (q.horizon === 'open') {
-                        assert(/open /i.test(q.detail) || /rain|fog|mist|visibility|low cloud/i.test(q.detail), `open horizon should be named unless rain/fog dominates: ${q.detail}`);
+                        assert(/clear horizon/i.test(q.detail) || /rain|fog|mist|visibility|low cloud|showers/i.test(q.detail), `open horizon should be named unless rain/fog dominates: ${q.detail}`);
                     }
                     if (q.horizon === 'patchy' && q.precip < 0.1 && !(Number.isFinite(vis) && vis < 3000) && low < 70) {
                         assert(/patchy/i.test(q.detail), `patchy horizon should be named: ${q.detail}`);
@@ -199,8 +204,10 @@ for (const low of lows) {
                     }
                     assert(!/blocked [a-z-]+ horizon/i.test(q.detail), `copy must not call distant cloud a blocked horizon: ${q.detail}`);
                     assert(!/over heavy cloud|on heavy cloud|hide a (blocked|patchy|open|heavy)/i.test(q.detail), `copy has no awkward horizon phrasing: ${q.detail}`);
+                    assert(!COMPASS_RE.test(q.detail), `explanation has no compass directions: ${q.detail}`);
+                    assert(!/\s{2,}/.test(q.detail) && !/\.\./.test(q.detail), `explanation has no double spaces or periods: ${q.detail}`);
                     assert(!/\bblocked\b/i.test(skyTeaser(q)), `pill teaser must not say blocked for distant cloud: ${skyTeaser(q)}`);
-                    assert(q.detail.split(/[.!?]/).filter(Boolean).length <= 2, `explanation stays compact: ${q.detail}`);
+                    assert(q.detail.split(/[.!?]/).filter(Boolean).length <= 3, `explanation stays compact: ${q.detail}`);
                     assert(!/%/.test(q.detail), `explanation has no percentages: ${q.detail}`);
                     if (Number.isFinite(vis) && vis < 3000 && low < 70 && precip < 0.1) {
                         assert(/fog|mist|visibility/i.test(q.detail), `fog copy expected: ${q.detail}`);
@@ -414,8 +421,11 @@ console.log('terrain occlusion adjusts Golden Light scores without percentages')
     assert(ratingFor(blocked.score).label !== 'Great' && ratingFor(blocked.score).label !== 'Epic', 'blocked terrain is never Great or Epic');
     assert(/ridge/i.test(blocked.detail), `blocked copy names the ridge: ${blocked.detail}`);
     assert(/steep/i.test(blocked.detail), `blocked copy still says steep: ${blocked.detail}`);
+    assert(/^A steep ridge blocks direct golden-hour sun/i.test(blocked.detail), `blocked copy leads with the ridge: ${blocked.detail}`);
     assert(/higher ground/i.test(shortened.detail), `gentle shortened copy names higher ground: ${shortened.detail}`);
+    assert(/Higher ground delays direct morning light\.$/i.test(shortened.detail), `gentle terrain note comes at the end: ${shortened.detail}`);
     assert(!/steep|ridge/i.test(shortened.detail), `3.4° horizon must not say steep or ridge: ${shortened.detail}`);
+    assert(!COMPASS_RE.test(blocked.detail) && !COMPASS_RE.test(shortened.detail), 'terrain copy has no compass directions');
     assert(!/%/.test(blocked.detail) && !/%/.test(shortened.detail), 'terrain scoring copy has no percentages');
 }
 
@@ -428,13 +438,16 @@ console.log('ridge copy never claims an open horizon in the same breath');
         available: true, blocked: false, shortened: true, horizonAngle: 5.1, minutes: 2, astroMinutes: 50
     });
     assert(/higher ground/i.test(delayed.detail), `delayed morning names higher ground: ${delayed.detail}`);
+    assert(/Higher ground delays direct morning light\.$/i.test(delayed.detail), `delayed terrain note comes at the end: ${delayed.detail}`);
     assert(!/steep|ridge/i.test(delayed.detail), `4.6° morning must not say steep or ridge: ${delayed.detail}`);
     assert(/ridge/i.test(cut.detail), `cut-short evening names the ridge: ${cut.detail}`);
     assert(/steep/i.test(cut.detail), `5.1° evening still says steep: ${cut.detail}`);
+    assert(/A steep ridge cuts sunset short\.$/i.test(cut.detail), `steep terrain note comes at the end: ${cut.detail}`);
     assert(!/open [a-z-]+ horizon/i.test(delayed.detail), `delayed higher-ground copy must not say open horizon: ${delayed.detail}`);
     assert(!/open [a-z-]+ horizon/i.test(cut.detail), `short evening copy must not say open horizon: ${cut.detail}`);
     assert(/sky|cloud/i.test(delayed.detail), `delayed copy talks about sky or cloud: ${delayed.detail}`);
     assert(/sky|cloud/i.test(cut.detail), `short evening copy talks about sky or cloud: ${cut.detail}`);
+    assert(!COMPASS_RE.test(delayed.detail) && !COMPASS_RE.test(cut.detail), 'shortened terrain copy has no compass');
     assert(!/%/.test(delayed.detail) && !/%/.test(cut.detail), 'terrain and cloud copy has no percentages');
     assert(['Poor', 'Fair', 'Good', 'Great', 'Amazing'].includes(delayed.label), 'rating words stay in the five-word set');
 }
@@ -463,32 +476,36 @@ console.log('gentle hills use higher-ground copy; steep ridges keep ridge wordin
         available: true, blocked: false, shortened: true, horizonAngle: 3.1, horizonMax: 6.0, minutes: 30, astroMinutes: 60
     });
 
-    assert(/Higher ground to the south-west cuts sunset short/i.test(hartlandPm.detail), `Hartland sunset names south-west higher ground: ${hartlandPm.detail}`);
-    assert(/Higher ground to the south-east delays direct morning light/i.test(hartlandAm.detail), `Hartland sunrise names south-east higher ground: ${hartlandAm.detail}`);
+    assert(/Higher ground cuts sunset short\.$/i.test(hartlandPm.detail), `Hartland sunset ends with higher-ground copy: ${hartlandPm.detail}`);
+    assert(/Higher ground delays direct morning light\.$/i.test(hartlandAm.detail), `Hartland sunrise ends with higher-ground copy: ${hartlandAm.detail}`);
     assert(!/steep|ridge/i.test(hartlandPm.detail + hartlandAm.detail), 'gentle Hartland banks must not say steep or ridge');
     assert(!/open [a-z-]+ horizon/i.test(hartlandPm.detail + hartlandAm.detail), 'gentle higher-ground copy must not claim an open horizon');
+    assert(!COMPASS_RE.test(hartlandPm.detail + hartlandAm.detail), 'Hartland explanations have no compass');
     assert(/higher ground trims sunset/i.test(skyTeaser(hartlandPm)), `gentle sunset pill: ${skyTeaser(hartlandPm)}`);
     assert(/higher ground delays sunrise/i.test(skyTeaser(hartlandAm)), `gentle sunrise pill: ${skyTeaser(hartlandAm)}`);
     assert(!/steep|ridge/i.test(skyTeaser(hartlandPm) + skyTeaser(hartlandAm)), 'gentle pills must not say steep or ridge');
 
-    assert(/Higher ground to the west cuts sunset short/i.test(gentleFallback.detail), `missing bearing falls back to west: ${gentleFallback.detail}`);
+    assert(/Higher ground cuts sunset short\.$/i.test(gentleFallback.detail), `missing bearing still uses higher-ground copy: ${gentleFallback.detail}`);
     assert(!/steep|ridge/i.test(gentleFallback.detail), 'fallback gentle copy must not say steep or ridge');
+    assert(!COMPASS_RE.test(gentleFallback.detail), 'fallback gentle copy has no compass');
 
-    assert(/A steep eastern ridge delays direct morning light/i.test(steepAm.detail), `6° morning keeps steep ridge copy: ${steepAm.detail}`);
-    assert(/A steep western ridge cuts sunset short/i.test(steepPm.detail), `7.8° evening keeps steep ridge copy: ${steepPm.detail}`);
+    assert(/A steep ridge delays direct morning light\.$/i.test(steepAm.detail), `6° morning keeps steep ridge copy at the end: ${steepAm.detail}`);
+    assert(/A steep ridge cuts sunset short\.$/i.test(steepPm.detail), `7.8° evening keeps steep ridge copy at the end: ${steepPm.detail}`);
+    assert(!COMPASS_RE.test(steepAm.detail + steepPm.detail), 'steep explanations have no compass');
     assert(/eastern ridge cuts it short/i.test(skyTeaser(steepAm)), `steep sunrise pill: ${skyTeaser(steepAm)}`);
     assert(/western ridge cuts it short/i.test(skyTeaser(steepPm)), `steep sunset pill: ${skyTeaser(steepPm)}`);
-    assert(/A steep western ridge blocks direct golden-hour sun/i.test(blockedValley.detail), `blocked valley keeps steep ridge copy: ${blockedValley.detail}`);
+    assert(/A steep ridge blocks direct golden-hour sun/i.test(blockedValley.detail), `blocked valley keeps steep ridge copy: ${blockedValley.detail}`);
     assertEqual(skyTeaser(blockedValley), 'Behind the western ridge', 'blocked pill keeps ridge wording');
-    assert(/steep western ridge/i.test(peakSteep.detail), `horizonMax 6° is treated as a steep ridge: ${peakSteep.detail}`);
+    assert(/A steep ridge cuts sunset short\.$/i.test(peakSteep.detail), `horizonMax 6° is treated as a steep ridge: ${peakSteep.detail}`);
 }
 
 console.log('distant blocked cloud is never called a blocked horizon');
 {
     const seaBlocked = scoreEvent(sample({ low: 8, mid: 22, high: 40, vis: 18000, rh: 62 }), 88, 230, 'set');
     assertEqual(seaBlocked.horizon, 'blocked', 'sea horizon status stays blocked');
-    assert(/heavy cloud on the south-western horizon/i.test(seaBlocked.detail), `Hartland-style blocked copy names distant cloud: ${seaBlocked.detail}`);
+    assert(/heavy cloud on the horizon/i.test(seaBlocked.detail), `Hartland-style blocked copy names distant cloud: ${seaBlocked.detail}`);
     assert(!/blocked/i.test(seaBlocked.detail), `sea copy must not say blocked: ${seaBlocked.detail}`);
+    assert(!COMPASS_RE.test(seaBlocked.detail), `sea copy has no compass: ${seaBlocked.detail}`);
     assertEqual(skyTeaser(seaBlocked), 'Broken cloud, cloudy SW horizon', `sea pill maps blocked to cloudy: ${skyTeaser(seaBlocked)}`);
     assertEqual(skyTeaser(scoreEvent(sample(), 10, 225, 'set')), 'Broken cloud, open SW horizon', 'open pill stays open');
     assertEqual(skyTeaser(scoreEvent(sample(), 40, 225, 'set')), 'Broken cloud, patchy SW horizon', 'patchy pill stays patchy');
@@ -502,14 +519,15 @@ console.log('thick low cloud does not contradict a clear or patchy distant horiz
     const thickBlocked = scoreEvent(sample({ low: 85, mid: 10, high: 12, vis: 16000, rh: 70, precip: 0 }), 80, 230, 'set');
     const thickFogOpen = scoreEvent(sample({ low: 80, mid: 10, high: 12, vis: 1800, rh: 90, precip: 0 }), 10, 230, 'set');
     const thickFogBlocked = scoreEvent(sample({ low: 80, mid: 10, high: 12, vis: 1800, rh: 90, precip: 0 }), 85, 230, 'set');
-    assert(/Thick low cloud is likely to hide the sun, even with an open south-western horizon/i.test(thickOpen.detail), `thick + open copy: ${thickOpen.detail}`);
+    assert(/Thick low cloud overhead, even with a clear horizon/i.test(thickOpen.detail), `thick + open copy: ${thickOpen.detail}`);
     assert(!/and an open .* horizon are likely/i.test(thickOpen.detail), 'thick + open must not claim the open horizon hides the sun');
-    assert(/Thick low cloud is likely to hide the sun, even with a patchy south-western horizon/i.test(thickPatchy.detail), `thick + patchy copy: ${thickPatchy.detail}`);
-    assert(/Thick low cloud and heavy cloud on the south-western horizon are likely to hide the sun/i.test(thickBlocked.detail), `thick + blocked copy: ${thickBlocked.detail}`);
+    assert(/Thick low cloud overhead, even with patchy cloud on the horizon/i.test(thickPatchy.detail), `thick + patchy copy: ${thickPatchy.detail}`);
+    assert(/Thick low cloud overhead and heavy cloud on the horizon/i.test(thickBlocked.detail), `thick + blocked copy: ${thickBlocked.detail}`);
     assert(/fog or mist/i.test(thickFogOpen.detail) && /thick low cloud/i.test(thickFogOpen.detail), `fog + thick low mentions both: ${thickFogOpen.detail}`);
-    assert(/hide the sun/i.test(thickFogOpen.detail), 'fog + thick low hides the sun');
-    assert(/open south-western horizon/i.test(thickFogOpen.detail), `fog + thick + open still names the open horizon: ${thickFogOpen.detail}`);
-    assert(/fog or mist/i.test(thickFogBlocked.detail) && /heavy cloud on the south-western horizon/i.test(thickFogBlocked.detail), `fog + thick + blocked copy: ${thickFogBlocked.detail}`);
+    assert(/stay hidden/i.test(thickFogOpen.detail), 'fog + thick low hides the sun');
+    assert(/clear horizon/i.test(thickFogOpen.detail), `fog + thick + open still names the clear horizon: ${thickFogOpen.detail}`);
+    assert(/fog or mist/i.test(thickFogBlocked.detail) && /heavy cloud on the horizon/i.test(thickFogBlocked.detail), `fog + thick + blocked copy: ${thickFogBlocked.detail}`);
+    assert(!COMPASS_RE.test(thickOpen.detail + thickPatchy.detail + thickBlocked.detail + thickFogOpen.detail + thickFogBlocked.detail), 'thick-cloud copy has no compass');
     assert(!/%/.test(thickOpen.detail + thickPatchy.detail + thickBlocked.detail + thickFogOpen.detail), 'thick-cloud copy has no percentages');
 }
 
@@ -518,11 +536,12 @@ console.log('fog and mist hide the sun rather than a distant horizon');
     const fogOpen = scoreEvent(sample({ low: 10, vis: 2000 }), 10, 230, 'set');
     const fogPatchy = scoreEvent(sample({ low: 12, vis: 1800 }), 40, 230, 'set');
     const fogBlocked = scoreEvent(sample({ low: 12, vis: 1800 }), 80, 230, 'set');
-    assert(/Fog or mist is likely to hide the sun/i.test(fogOpen.detail), `fog + open hides the sun: ${fogOpen.detail}`);
-    assert(/Fog or mist is likely to hide the sun/i.test(fogPatchy.detail), `fog + patchy hides the sun: ${fogPatchy.detail}`);
-    assert(/Fog or mist is likely to hide the sun/i.test(fogBlocked.detail), `fog + blocked hides the sun: ${fogBlocked.detail}`);
+    assert(/Fog or mist with poor visibility/i.test(fogOpen.detail) && /stay hidden/i.test(fogOpen.detail), `fog + open hides the sun: ${fogOpen.detail}`);
+    assert(/Fog or mist with poor visibility/i.test(fogPatchy.detail) && /stay hidden/i.test(fogPatchy.detail), `fog + patchy hides the sun: ${fogPatchy.detail}`);
+    assert(/Fog or mist with poor visibility/i.test(fogBlocked.detail) && /stay hidden/i.test(fogBlocked.detail), `fog + blocked hides the sun: ${fogBlocked.detail}`);
     assert(!/hide a (blocked|patchy|open|heavy)/i.test(fogOpen.detail + fogPatchy.detail + fogBlocked.detail), 'fog never hides a horizon phrase');
-    assert(/heavy cloud on the south-western horizon/i.test(fogBlocked.detail), `fog + blocked still names distant cloud: ${fogBlocked.detail}`);
+    assert(/heavy cloud on the horizon/i.test(fogBlocked.detail), `fog + blocked still names distant cloud: ${fogBlocked.detail}`);
+    assert(!COMPASS_RE.test(fogOpen.detail + fogPatchy.detail + fogBlocked.detail), 'fog copy has no compass');
 }
 
 console.log('terrain-blocked indirect colour is gated on visible high or mid cloud');
@@ -538,7 +557,7 @@ console.log('terrain-blocked indirect colour is gated on visible high or mid clo
     assert(!/indirect colour/i.test(rainy.detail), `rain must not promise indirect colour: ${rainy.detail}`);
     assert(!/indirect colour/i.test(foggy.detail), `fog must not promise indirect colour: ${foggy.detail}`);
     assert(!/indirect colour/i.test(noCanvas.detail), `no high/mid canvas must not promise indirect colour: ${noCanvas.detail}`);
-    assert(/A steep western ridge blocks direct golden-hour sun/i.test(thickLow.detail), 'blocked ridge wording stays intact');
+    assert(/A steep ridge blocks direct golden-hour sun/i.test(thickLow.detail), 'blocked ridge wording stays intact');
 }
 
 console.log('collapsed pill prefers low cloud over broken high cloud');
@@ -590,18 +609,22 @@ console.log('wording matrix stays grammatical across low, horizon, visibility, r
                             assert(/thick low cloud/i.test(q.detail), `thick low is named: ${q.detail}`);
                         }
                         if (vis < 3000 && precip < 0.1 && !(terrain && terrain.blocked)) {
-                            assert(/hide the sun/i.test(q.detail), `fog copy hides the sun: ${q.detail}`);
+                            assert(/stay hidden/i.test(q.detail), `fog copy hides the sun: ${q.detail}`);
                             assert(!/hide a /i.test(q.detail), `fog copy does not hide a horizon: ${q.detail}`);
                         }
                         if (terrain && terrain.blocked && (low >= 65 || precip >= 0.4 || vis < 3000)) {
                             assert(!/indirect colour/i.test(q.detail), `blocked ridge with poor canvas stays quiet: ${q.detail}`);
                         }
+                        assert(!COMPASS_RE.test(q.detail), `matrix detail has no compass: ${q.detail}`);
                         if (terrain && terrain.shortened && terrain.horizonAngle < 5) {
-                            assert(/Higher ground to the south-west/i.test(q.detail), `gentle terrain wording stays: ${q.detail}`);
+                            assert(/Higher ground (cuts sunset short|delays direct morning light)\.$/i.test(q.detail), `gentle terrain wording stays at the end: ${q.detail}`);
                             assert(!/steep|ridge/i.test(q.detail), `gentle terrain must not say steep or ridge: ${q.detail}`);
                         }
                         if (terrain && terrain.shortened && terrain.horizonAngle >= 5) {
-                            assert(/A steep western ridge/i.test(q.detail), `steep terrain wording stays: ${q.detail}`);
+                            assert(/A steep ridge (cuts sunset short|delays direct morning light)\.$/i.test(q.detail), `steep terrain wording stays at the end: ${q.detail}`);
+                        }
+                        if (terrain && terrain.blocked) {
+                            assert(/^A steep ridge blocks direct golden-hour sun/i.test(q.detail), `blocked terrain stays the primary explanation: ${q.detail}`);
                         }
                     }
                 }
