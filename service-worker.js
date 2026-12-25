@@ -1,4 +1,4 @@
-const CACHE = "pwabuilder-GHM-v4.3.19";
+const CACHE = "pwabuilder-GHM-v4.3.20";
 const ASSET_CACHE = CACHE + "-assets";
 const TILE_CACHE = CACHE + "-tiles";
 const TILE_MAX = 1500;
@@ -18,7 +18,6 @@ const PRECACHE_OWN = [
   "/js/weather.js",
   "/js/terrain.js",
   "/js/preview.js",
-  "/js/spots.js",
   "/js/recent.js",
   "/suncalc.js",
   "/geolet.js",
