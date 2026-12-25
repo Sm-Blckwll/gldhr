@@ -3,7 +3,6 @@ import { asDate, apparentAltitude, bearingAt, directionText as sunDirectionText,
 import { fetchSkyQuality, ratingFor, skyTeaser, SKY_TTL_MS } from './weather.js';
 import { applyTerrainBounds, bearingsForSunWindows, loadHorizonProfile } from './terrain.js';
 import { playbackWindow, playbackFraction, playbackTime } from './preview.js';
-import { readSpots, saveSpot, removeSpot, isSaved } from './spots.js';
 import { readRecent, pushRecent } from './recent.js';
 
 
@@ -3305,47 +3304,6 @@ function showRecentSearches() {
     searchBox.classList.add('has-results');
 }
 
-function renderSpotsMenu() {
-    const box = el('spotsList');
-    if (!box) return;
-    const spots = readSpots();
-    box.textContent = '';
-    if (!spots.length) {
-        const p = document.createElement('p');
-        p.className = 'spots-empty';
-        p.textContent = 'No saved spots yet.';
-        box.appendChild(p);
-        return;
-    }
-    spots.forEach(spot => {
-        const row = document.createElement('div');
-        row.className = 'spot-row';
-        const go = document.createElement('button');
-        go.type = 'button';
-        go.className = 'menu-item';
-        go.setAttribute('role', 'menuitem');
-        go.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-pin"></use></svg><span></span>';
-        go.querySelector('span').textContent = spot.name;
-        go.addEventListener('click', () => {
-            leaveGlobeForMapAction();
-            map.setView([spot.lat, spot.lng], spot.z || Math.max(map.getZoom(), 12));
-            closeToolsMenu(false);
-        });
-        const del = document.createElement('button');
-        del.type = 'button';
-        del.className = 'spot-del';
-        del.setAttribute('aria-label', 'Remove ' + spot.name);
-        del.textContent = 'Remove';
-        del.addEventListener('click', e => {
-            e.stopPropagation();
-            removeSpot(spot.lat, spot.lng);
-            renderSpotsMenu();
-        });
-        row.append(go, del);
-        box.appendChild(row);
-    });
-}
-
 function bindDockSwipe() {
     const canDrag = e => {
         if (!isMobileLayout()) return false;
@@ -3464,23 +3422,6 @@ function bindFlagshipFeatures() {
     bindShortcuts();
     window.addEventListener('resize', () => {
         if (dockIsExpanded() && !dock.classList.contains('is-dock-dragging')) finishDockAnimation(true);
-    });
-    const saveBtn = el('saveSpotBtn');
-    if (saveBtn) saveBtn.addEventListener('click', () => {
-        const c = map.getCenter().wrap();
-        saveSpot({ lat: c.lat, lng: c.lng, z: map.getZoom(), name: `${c.lat.toFixed(3)}, ${c.lng.toFixed(3)}` });
-        renderSpotsMenu();
-        showToast('Spot saved');
-        closeToolsMenu(false);
-    });
-    const spotsBtn = el('spotsBtn');
-    if (spotsBtn) spotsBtn.addEventListener('click', () => {
-        const panel = el('spotsPanel');
-        if (!panel) return;
-        const open = panel.hidden;
-        panel.hidden = !open;
-        spotsBtn.setAttribute('aria-expanded', String(open));
-        if (open) renderSpotsMenu();
     });
     map.on('moveend', () => updateSkyGlow());
 }

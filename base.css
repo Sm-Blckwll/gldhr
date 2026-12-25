@@ -754,13 +754,6 @@ a.menu-item { text-decoration: none; }
   transition: width 0.45s var(--ease);
 }
 .weather-body .wx-why { margin: 14px 0 0; line-height: 1.5; color: var(--text-2); }
-.spots-panel { padding: 2px 0 6px; }
-.spots-empty { margin: 6px 12px; font-size: 13px; color: var(--text-3); }
-.spot-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.spot-row .menu-item { flex: 1; min-width: 0; }
-.spot-row .menu-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.spot-del { flex: none; border: 0; background: transparent; color: var(--text-3); font: inherit; font-size: 12px; font-weight: 600; padding: 8px; cursor: pointer; border-radius: 12px; }
-.spot-del:hover { background: var(--chip-hover); color: var(--text); }
 .arc { cursor: default; touch-action: auto; pointer-events: none; }
 @media (max-width: 899px) { .dock-handle { display: block; } }
 @media (prefers-reduced-motion: reduce) {
@@ -768,7 +761,7 @@ a.menu-item { text-decoration: none; }
 }
 .leaflet-container, .leaflet-pane, #globe, .maplibregl-canvas { touch-action: none; }
 .dock, .tools, .consent-banner, .support-prompt, .tour-card, .calendar, .menu, button, .ctl, .mini, .menu-item { touch-action: none; }
-.search-results, .dock.is-detail-scroll[data-expanded="true"] .detail, .attrib-pop, .calendar.cal-modal, .support-panel, .faq-body, .spots-panel { touch-action: pan-y; }
+.search-results, .dock.is-detail-scroll[data-expanded="true"] .detail, .attrib-pop, .calendar.cal-modal, .support-panel, .faq-body { touch-action: pan-y; }
 .leaflet-marker-icon { color: #1f6bff; filter: drop-shadow(0 2px 4px rgb(14 18 32 / 0.45)); }
 .leaflet-marker-icon.loc-me { width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.35); filter: none; }
 .loc-me svg { display: block; }
@@ -945,7 +938,7 @@ a.menu-item { text-decoration: none; }
   }
   .sun-rays, .mini, .dock button, .tools .ctl, .menu-item, .tour-card button, .search-toggle { touch-action: none; }
   .sun-rays, .sun-rays * { pointer-events: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-  .search-results, .dock.is-detail-scroll[data-expanded="true"] .detail, .attrib-pop, .calendar.cal-modal, .support-panel, .faq-body, .spots-panel { touch-action: pan-y; }
+  .search-results, .dock.is-detail-scroll[data-expanded="true"] .detail, .attrib-pop, .calendar.cal-modal, .support-panel, .faq-body { touch-action: pan-y; }
   input, textarea, [contenteditable="true"], [contenteditable=""] {
     -webkit-user-select: text; user-select: text;
     -webkit-touch-callout: default;
